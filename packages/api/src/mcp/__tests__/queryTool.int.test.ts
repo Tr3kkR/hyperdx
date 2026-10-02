@@ -23,7 +23,7 @@ import * as patternDrilldown from '@/mcp/tools/query/patternDrilldown';
 import { McpContext } from '@/mcp/tools/types';
 import Connection from '@/models/connection';
 import { LogSource, Source, type SourceDocument } from '@/models/source';
-import Team from '@/models/team';
+import * as Team from '@/db/repos/teams';
 
 import { callTool, createTestClient, getFirstText } from './mcpTestUtils';
 
@@ -1585,7 +1585,7 @@ describe('MCP Query Tools', () => {
       });
 
       it("rejects another team's sourceId as not found", async () => {
-        const otherTeam = await Team.create({ name: 'Other Team' });
+        const otherTeam = Team.create({ name: 'Other Team' });
         const otherSource = await Source.create({
           kind: SourceKind.Log,
           team: otherTeam._id,

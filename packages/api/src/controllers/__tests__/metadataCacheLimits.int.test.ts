@@ -14,7 +14,8 @@ import {
 import { mongooseConnection } from '@/models';
 import Connection from '@/models/connection';
 import { LogSource } from '@/models/source';
-import User, { type UserDocument } from '@/models/user';
+import * as users from '@/db/repos/users';
+import type { UserDoc } from '@/db/repos/users';
 
 jest.mock('@/config', () => ({
   ...jest.requireActual('@/config'),
@@ -40,7 +41,7 @@ const agent = request.agent(server);
 const metadataSpy = jest.spyOn(aiController, 'getAIMetadata');
 const querySpy = jest.spyOn(ClickhouseClient.prototype, 'query');
 const tables: string[] = [];
-let user: UserDocument;
+let user: UserDoc;
 // Stabilize hourly cache keys without giving MongoDB expired test sessions.
 const initialTime = new Date();
 initialTime.setUTCMinutes(15, 0, 0);
@@ -74,14 +75,14 @@ beforeAll(async () => {
     email: 'metadata-cache@example.invalid',
     password: 'Local-fixture-only-7368!',
   };
-  if (!(await User.findOne({ email: credentials.email }))) {
+  if (!(users.findByEmail(credentials.email))) {
     await agent
       .post('/register/password')
       .send({ ...credentials, confirmPassword: credentials.password })
       .expect(200);
   }
   await agent.post('/login/password').send(credentials).expect(303);
-  const found = await User.findOne({ email: credentials.email });
+  const found = users.findByEmail(credentials.email);
   if (!found) throw new Error('Native registration did not persist user');
   user = found;
 }, 60000);

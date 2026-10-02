@@ -5,16 +5,15 @@ import type {
 } from '@hyperdx/common-utils/dist/types';
 import opentelemetry from '@opentelemetry/api';
 import crypto from 'crypto';
-import mongoose from 'mongoose';
 
 import {
-  ACTIVE_ORG_API_KEY,
   createVirtualUser,
   hashOrgApiKey,
   ORG_API_KEY_PREFIX,
 } from '@/controllers/user';
+import * as users from '@/db/repos/users';
+import type { UserDoc } from '@/db/repos/users';
 import type { ObjectId } from '@/models';
-import User, { type IUser, type UserDocument } from '@/models/user';
 import { getCounter } from '@/utils/instrumentation';
 import logger from '@/utils/logger';
 
@@ -50,15 +49,28 @@ export async function createOrgApiKey(
     email: `sa-${crypto.randomBytes(12).toString('hex')}@service-accounts.hyperdx.invalid`,
     accessKey: hashOrgApiKey(key),
     expiresAt: expiresAtFor(expiry, Date.now()),
-    createdBy: new mongoose.Types.ObjectId(createdBy),
+    createdBy,
   });
-  return { doc, key };
+  return { doc: withCreator(doc), key };
+}
+
+type OrgApiKeyCreator = Pick<UserDoc, '_id' | 'name' | 'email'>;
+type OrgApiKeyDoc = Omit<UserDoc, 'createdBy'> & {
+  createdBy?: OrgApiKeyCreator | string | null;
+};
+
+function withCreator(doc: UserDoc): OrgApiKeyDoc {
+  const creator = doc.createdBy ? users.findById(doc.createdBy) : null;
+  return {
+    ...doc,
+    createdBy: creator
+      ? { _id: creator._id, name: creator.name, email: creator.email }
+      : null,
+  };
 }
 
 export function listOrgApiKeys(teamId: string | ObjectId) {
-  return User.find({ team: teamId, ...ACTIVE_ORG_API_KEY })
-    .sort({ createdAt: -1 })
-    .populate<{ createdBy: IUser | null }>('createdBy', 'name email');
+  return users.listActiveOrgApiKeys(String(teamId)).map(withCreator);
 }
 
 export function updateOrgApiKeyDescription(
@@ -66,65 +78,52 @@ export function updateOrgApiKeyDescription(
   id: string,
   description: string,
 ) {
-  return User.findOneAndUpdate(
-    { _id: id, team: teamId, ...ACTIVE_ORG_API_KEY },
-    { name: description },
-    { new: true },
-  ).populate<{ createdBy: IUser | null }>('createdBy', 'name email');
+  const doc = users.renameActiveOrgApiKey(String(teamId), id, description);
+  return doc && withCreator(doc);
 }
 
-// Marks rather than deletes, so anything the account created keeps its author.
 export function revokeOrgApiKey(teamId: string | ObjectId, id: string) {
-  return User.findOneAndUpdate(
-    { _id: id, team: teamId, ...ACTIVE_ORG_API_KEY },
-    { revokedAt: new Date() },
-  );
+  return users.revokeActiveOrgApiKey(String(teamId), id) ? true : null;
 }
 
-// Fire-and-forget so auth never waits on or fails because of this write. The
-// conditional filter stops concurrent requests from all writing at once.
+// Auth never fails because of this write. Writes at most every
+// LAST_USED_WRITE_INTERVAL_MS so busy keys don't contend for the writer lock.
 export function touchOrgApiKeyLastUsed(
-  doc: Pick<IUser, '_id' | 'lastUsedAt'>,
+  doc: Pick<UserDoc, '_id' | 'lastUsedAt'>,
   now = new Date(),
 ) {
   const staleBefore = new Date(now.getTime() - LAST_USED_WRITE_INTERVAL_MS);
   if (doc.lastUsedAt != null && doc.lastUsedAt > staleBefore) {
     return;
   }
-  // Captured now: the write settles after the request may have moved on.
-  const span = opentelemetry.trace.getActiveSpan();
-  void User.updateOne(
-    {
-      _id: doc._id,
-      $or: [{ lastUsedAt: null }, { lastUsedAt: { $lt: staleBefore } }],
-    },
-    { lastUsedAt: now },
-  ).catch(err => {
+  try {
+    users.touchLastUsed(doc._id, now, staleBefore);
+  } catch (err) {
     lastUsedWriteFailures.add(1);
-    span?.recordException(err instanceof Error ? err : new Error(String(err)));
+    opentelemetry.trace
+      .getActiveSpan()
+      ?.recordException(err instanceof Error ? err : new Error(String(err)));
     logger.warn(
-      { error: err, orgApiKeyId: doc._id.toString() },
+      { error: err, orgApiKeyId: doc._id },
       'Failed to record org API key last use',
     );
-  });
+  }
 }
 
-export function formatOrgApiKey(
-  doc: Omit<UserDocument, 'createdBy'> & {
-    createdBy?: IUser | ObjectId | null;
-  },
-): OrgApiKeyApiResponse {
+export function formatOrgApiKey(doc: OrgApiKeyDoc): OrgApiKeyApiResponse {
   const creator =
-    doc.createdBy != null && 'email' in doc.createdBy ? doc.createdBy : null;
+    doc.createdBy != null && typeof doc.createdBy === 'object'
+      ? doc.createdBy
+      : null;
   return {
-    id: doc._id.toString(),
-    description: doc.name,
+    id: doc._id,
+    description: doc.name ?? '',
     createdAt: doc.createdAt.toISOString(),
     expiresAt: doc.expiresAt?.toISOString() ?? null,
     lastUsedAt: doc.lastUsedAt?.toISOString() ?? null,
     createdBy: creator
       ? {
-          id: creator._id.toString(),
+          id: creator._id,
           name: creator.name,
           email: creator.email,
         }

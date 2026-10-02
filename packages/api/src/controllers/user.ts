@@ -1,28 +1,16 @@
 import type { OnboardingTaskId } from '@hyperdx/common-utils/dist/types';
 import { isPersistableUserId as isPersistableUserIdHex } from '@hyperdx/common-utils/dist/types';
-import opentelemetry from '@opentelemetry/api';
 import crypto from 'crypto';
 import mongoose from 'mongoose';
 import { v4 as uuidv4 } from 'uuid';
 
+import { withTransaction } from '@/db';
+import * as users from '@/db/repos/users';
 import type { ObjectId } from '@/models';
 import Alert from '@/models/alert';
-import User, { type IUser } from '@/models/user';
-import { isDuplicateKeyError } from '@/utils/errors';
-import { getCounter } from '@/utils/instrumentation';
 import logger from '@/utils/logger';
 
-export const NOT_VIRTUAL = { isVirtual: { $ne: true } };
-
 export const ORG_API_KEY_PREFIX = 'hdx_org_';
-
-// Virtual users with no createdBy (such as EE's role and CHC actor accounts)
-// are not org keys, so they never authenticate as one or show up in key management.
-export const ACTIVE_ORG_API_KEY = {
-  isVirtual: true,
-  createdBy: { $ne: null },
-  revokedAt: null,
-} as const;
 
 export function hashOrgApiKey(key: string) {
   return crypto.createHash('sha256').update(key).digest('hex');
@@ -32,13 +20,9 @@ export function findUserByAccessKey(accessKey: string, now = new Date()) {
   // Org keys are stored hashed; only the prefixed plaintext reaches a service
   // account, so presenting the stored hash itself never authenticates.
   if (accessKey.startsWith(ORG_API_KEY_PREFIX)) {
-    return User.findOne({
-      accessKey: hashOrgApiKey(accessKey),
-      ...ACTIVE_ORG_API_KEY,
-      $or: [{ expiresAt: null }, { expiresAt: { $gt: now } }],
-    });
+    return users.findActiveOrgApiKeyByHash(hashOrgApiKey(accessKey), now);
   }
-  return User.findOne({ accessKey, ...NOT_VIRTUAL });
+  return users.findByAccessKey(accessKey);
 }
 
 /**
@@ -49,11 +33,11 @@ export function findUserByAccessKey(accessKey: string, now = new Date()) {
  * requests presenting the old key start 401ing the instant this returns.
  */
 export function rotateUserAccessKey(userId: string | ObjectId) {
-  return User.findByIdAndUpdate(userId, { accessKey: uuidv4() }, { new: true });
+  return users.update(String(userId), { accessKey: uuidv4() });
 }
 
 export function findUserById(id: string) {
-  return User.findById(id);
+  return users.findById(id);
 }
 
 export function createVirtualUser({
@@ -65,23 +49,27 @@ export function createVirtualUser({
   name: string;
   accessKey?: string;
   teamId: string | ObjectId;
-} & Pick<IUser, 'email' | 'expiresAt' | 'createdBy'>) {
-  return User.create({
+  email: string;
+  expiresAt?: Date | null;
+  createdBy?: string | ObjectId;
+}) {
+  return users.create({
+    ...fields,
     name,
-    team: teamId,
+    team: String(teamId),
     isVirtual: true,
     accessKey,
-    ...fields,
+    createdBy: fields.createdBy == null ? undefined : String(fields.createdBy),
   });
 }
 
 export function findUserByEmail(email: string) {
   // Case-insensitive email search - lowercase the email since User model stores emails in lowercase
-  return User.findOne({ email: email.toLowerCase() });
+  return users.findByEmail(email);
 }
 
 export function findUsersByTeam(team: string | ObjectId) {
-  return User.find({ team, ...NOT_VIRTUAL }).sort({ createdAt: 1 });
+  return users.listByTeam(String(team));
 }
 
 // Type-guard wrapper over the shared 24-hex check; rejects the synthetic
@@ -101,11 +89,8 @@ export function completeOnboardingTask(
   if (!isPersistableUserId(userId)) {
     return null;
   }
-  return User.findByIdAndUpdate(
-    userId,
-    { $addToSet: { 'onboardingData.completedTasks': taskId } },
-    { new: true },
-  );
+  // sqlite-port: $addToSet is a transactional read-modify-write in the user repository.
+  return users.addCompletedOnboardingTask(String(userId), taskId);
 }
 
 export function setOnboardingDismissed(
@@ -115,11 +100,7 @@ export function setOnboardingDismissed(
   if (!isPersistableUserId(userId)) {
     return null;
   }
-  return User.findByIdAndUpdate(
-    userId,
-    { $set: { 'onboardingData.isDismissed': isDismissed } },
-    { new: true },
-  );
+  return users.setOnboardingDismissed(String(userId), isDismissed);
 }
 
 // Fire-and-forget recording from an unrelated write path (alert/dashboard save,
@@ -133,118 +114,52 @@ export function recordOnboardingTaskCompletion(
   if (!isPersistableUserId(userId)) {
     return;
   }
-  void User.updateOne(
-    {
-      _id: userId,
-      ...NOT_VIRTUAL,
-      'onboardingData.completedTasks': { $ne: taskId },
-    },
-    { $addToSet: { 'onboardingData.completedTasks': taskId } },
-  ).catch(err => {
+  try {
+    users.addCompletedOnboardingTask(String(userId), taskId);
+  } catch (err) {
     logger.warn(
       { error: err, userId: userId.toString(), taskId },
       'Failed to record onboarding task completion',
     );
-  });
+  }
 }
 
 /**
  * Never removes the last person, so someone can always sign in to revoke the
- * team's org API keys. Mongo here has no transactions, so delete first and put
- * the member back if a concurrent removal emptied the team.
+ * team's org API keys. The check and the delete share one SQLite transaction,
+ * so two concurrent removals cannot both pass the check.
  */
 export async function deleteTeamMember(
   teamId: string | ObjectId,
   userIdToDelete: string,
   userIdRequestingDelete: string | ObjectId,
 ): Promise<'deleted' | 'not_found' | 'last_member'> {
-  const countPeople = () =>
-    User.countDocuments({ team: teamId, ...NOT_VIRTUAL });
-  const target = { team: teamId, _id: userIdToDelete, ...NOT_VIRTUAL };
-  if ((await User.exists(target)) == null) {
-    return 'not_found';
-  }
-  // Checked first so the usual case never deletes; the restore below only
-  // covers two removals racing past this check.
-  if ((await countPeople()) <= 1) {
-    return 'last_member';
-  }
-  const deletedUser = await User.findOneAndDelete(target)
-    .select('+hash +salt')
-    .lean();
-  if (deletedUser == null) {
-    return 'not_found';
-  }
-  let isTeamEmpty = true;
-  try {
-    isTeamEmpty = (await countPeople()) === 0;
-  } finally {
-    // Also runs if the count throws, so a failed check can't lose the member.
-    if (isTeamEmpty) {
-      await restoreTeamMember(deletedUser);
+  const result = withTransaction(() => {
+    const target = users.findById(userIdToDelete);
+    if (
+      target == null ||
+      target.isVirtual ||
+      target.team !== String(teamId).toLowerCase()
+    ) {
+      return 'not_found' as const;
     }
+    if (users.countPeopleInTeam(String(teamId)) <= 1) {
+      return 'last_member' as const;
+    }
+    users.deleteById(userIdToDelete, String(teamId));
+    return 'deleted' as const;
+  });
+  if (result !== 'deleted') {
+    return result;
   }
-  if (isTeamEmpty) {
-    return 'last_member';
-  }
+  // sqlite-port: alerts are still in Mongo, so this runs after the delete commits.
   await Alert.updateMany(
-    { createdBy: deletedUser._id, team: teamId },
+    { createdBy: new mongoose.Types.ObjectId(userIdToDelete), team: teamId },
     {
-      $set: { createdBy: new mongoose.Types.ObjectId(userIdRequestingDelete) },
+      $set: {
+        createdBy: new mongoose.Types.ObjectId(String(userIdRequestingDelete)),
+      },
     },
   );
   return 'deleted';
-}
-
-const memberRestoreFailures = getCounter(
-  'hyperdx.team.member_restore_failures',
-  {
-    description:
-      'Removed team members that could not be put back after the team emptied.',
-  },
-);
-
-const RESTORE_ATTEMPTS = 3;
-const RESTORE_RETRY_DELAY_MS = 100;
-
-async function restoreTeamMember(user: IUser) {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await User.collection.insertOne(user);
-      return;
-    } catch (err) {
-      const isDuplicate = isDuplicateKeyError(err);
-      const keyPattern =
-        typeof err === 'object' && err != null && 'keyPattern' in err
-          ? err.keyPattern
-          : undefined;
-      // A duplicate _id means an earlier attempt already landed.
-      if (
-        isDuplicate &&
-        typeof keyPattern === 'object' &&
-        keyPattern != null &&
-        '_id' in keyPattern
-      ) {
-        return;
-      }
-      // Any other duplicate (the email was taken meanwhile) can't succeed.
-      if (!isDuplicate && attempt < RESTORE_ATTEMPTS) {
-        await new Promise(r => setTimeout(r, RESTORE_RETRY_DELAY_MS * attempt));
-        continue;
-      }
-      memberRestoreFailures.add(1);
-      opentelemetry.trace
-        .getActiveSpan()
-        ?.recordException(err instanceof Error ? err : new Error(String(err)));
-      logger.error(
-        {
-          error: err,
-          userId: user._id.toString(),
-          teamId: user.team.toString(),
-        },
-        'Failed to restore a removed team member',
-      );
-      throw err;
-    }
-  }
 }

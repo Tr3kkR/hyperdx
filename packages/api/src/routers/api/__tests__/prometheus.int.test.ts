@@ -90,7 +90,10 @@ describe('prometheus router', () => {
   });
 
   const seedPromqlSource = (
-    connection: { _id: Types.ObjectId | string; team: Types.ObjectId },
+    connection: {
+      _id: Types.ObjectId | string;
+      team: Types.ObjectId | string;
+    },
     {
       name = 'PromQL',
       databaseName = DEFAULT_DATABASE,

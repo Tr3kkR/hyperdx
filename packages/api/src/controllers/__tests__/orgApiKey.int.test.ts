@@ -1,4 +1,4 @@
-import mongoose from 'mongoose';
+import { ObjectId } from 'bson';
 
 import {
   createOrgApiKey,
@@ -15,13 +15,13 @@ import {
   findUsersByTeam,
   hashOrgApiKey,
 } from '@/controllers/user';
+import * as users from '@/db/repos/users';
 import { clearDBCollections, closeDB, connectDB } from '@/fixtures';
-import User from '@/models/user';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 describe('orgApiKey controller', () => {
-  const creator = new mongoose.Types.ObjectId();
+  const creator = new ObjectId().toHexString();
 
   beforeAll(async () => {
     await connectDB();
@@ -36,7 +36,7 @@ describe('orgApiKey controller', () => {
   });
 
   const create = async (
-    teamId: mongoose.Types.ObjectId,
+    teamId: string,
     expiry: '30d' | '1y' | 'never' = '30d',
   ) =>
     createOrgApiKey(teamId, creator, {
@@ -49,7 +49,7 @@ describe('orgApiKey controller', () => {
     const { doc, key } = await create(team._id);
 
     expect(key).toMatch(/^hdx_org_[A-Za-z0-9_-]{43}$/);
-    const stored = await User.findById(doc._id).lean();
+    const stored = users.findById(doc._id);
     expect(stored?.accessKey).toBe(hashOrgApiKey(key));
     expect(Object.values(stored ?? {})).not.toContain(key);
   });
@@ -68,7 +68,7 @@ describe('orgApiKey controller', () => {
   it('stores null expiresAt for never', async () => {
     const team = await createTeam({ name: 'A' });
     const { doc } = await create(team._id, 'never');
-    expect(doc.expiresAt).toBeNull();
+    expect(doc.expiresAt).toBeUndefined();
   });
 
   it('finds active keys and rejects expired, unknown, and non-org keys', async () => {
@@ -90,11 +90,11 @@ describe('orgApiKey controller', () => {
   it('scopes list and delete to the team', async () => {
     const teamA = await createTeam({ name: 'A' });
     // OSS allows a single team, so team B only needs to be a distinct id.
-    const teamB = new mongoose.Types.ObjectId();
+    const teamB = new ObjectId().toHexString();
     const { doc } = await create(teamA._id);
 
     expect(await listOrgApiKeys(teamB)).toHaveLength(0);
-    expect(await revokeOrgApiKey(teamB, doc._id.toString())).toBeNull();
+    expect(await revokeOrgApiKey(teamB, doc._id)).toBeNull();
     expect(await listOrgApiKeys(teamA._id)).toHaveLength(1);
   });
 
@@ -107,7 +107,7 @@ describe('orgApiKey controller', () => {
     });
 
     expect(await listOrgApiKeys(team._id)).toHaveLength(0);
-    expect(await revokeOrgApiKey(team._id, other._id.toString())).toBeNull();
+    expect(await revokeOrgApiKey(team._id, other._id)).toBeNull();
   });
 
   it('writes lastUsedAt at most once per 5 minutes', async () => {
@@ -116,22 +116,20 @@ describe('orgApiKey controller', () => {
     const t0 = new Date();
 
     const lastUsed = async () => {
-      // Writes are fire-and-forget; give them a moment to land.
-      await new Promise(r => setTimeout(r, 100));
-      return (await User.findById(doc._id))?.lastUsedAt?.getTime();
+      return users.findById(doc._id)?.lastUsedAt?.getTime();
     };
 
     touchOrgApiKeyLastUsed(doc, t0);
     expect(await lastUsed()).toBe(t0.getTime());
 
-    const fresh = (await User.findById(doc._id))!;
+    const fresh = users.findById(doc._id)!;
     touchOrgApiKeyLastUsed(fresh, new Date(t0.getTime() + 60_000));
     expect(await lastUsed()).toBe(t0.getTime());
 
     // A request holding a stale copy passes the in-memory check, so only the
     // conditional filter stops it overwriting a recent write.
     touchOrgApiKeyLastUsed(
-      { _id: doc._id, lastUsedAt: null },
+      { _id: doc._id, lastUsedAt: undefined },
       new Date(t0.getTime() + 60_000),
     );
     expect(await lastUsed()).toBe(t0.getTime());
@@ -145,7 +143,7 @@ describe('orgApiKey controller', () => {
     it('creates a service account user for each key', async () => {
       const team = await createTeam({ name: 'A' });
       const { doc } = await create(team._id);
-      const account = await User.findById(doc._id);
+      const account = users.findById(doc._id);
 
       expect(account).toMatchObject({
         isVirtual: true,
@@ -166,17 +164,17 @@ describe('orgApiKey controller', () => {
     it('renames the service account with the key', async () => {
       const team = await createTeam({ name: 'A' });
       const { doc } = await create(team._id);
-      await updateOrgApiKeyDescription(team._id, doc._id.toString(), 'ci');
-      expect((await User.findById(doc._id))?.name).toBe('ci');
+      await updateOrgApiKeyDescription(team._id, doc._id, 'ci');
+      expect(users.findById(doc._id)?.name).toBe('ci');
     });
 
     it('keeps the service account when the key is revoked', async () => {
       const team = await createTeam({ name: 'A' });
       const { doc, key } = await create(team._id);
-      await revokeOrgApiKey(team._id, doc._id.toString());
+      await revokeOrgApiKey(team._id, doc._id);
       expect(await findUserByAccessKey(key)).toBeNull();
       expect(await listOrgApiKeys(team._id)).toHaveLength(0);
-      expect(await User.findById(doc._id)).not.toBeNull();
+      expect(users.findById(doc._id)).not.toBeNull();
     });
   });
 
@@ -184,66 +182,46 @@ describe('orgApiKey controller', () => {
     const setupTeam = async (people: number) => {
       const team = await createTeam({ name: 'A' });
       const { doc } = await create(team._id);
-      const users = await Promise.all(
-        Array.from({ length: people }, (_, i) =>
-          User.create({ email: `p${i}@example.com`, team: team._id }),
-        ),
+      const members = Array.from({ length: people }, (_, i) =>
+        users.create({ email: `p${i}@example.com`, team: team._id }),
       );
-      return { team, serviceAccount: doc._id, users };
+      return { team, serviceAccount: doc._id, members };
     };
 
-    afterEach(() => jest.restoreAllMocks());
-
     it('refuses the last person without deleting them', async () => {
-      const { team, serviceAccount, users } = await setupTeam(1);
-      const deleteSpy = jest.spyOn(User, 'findOneAndDelete');
+      const { team, serviceAccount, members } = await setupTeam(1);
 
       const result = await deleteTeamMember(
         team._id,
-        users[0]._id.toString(),
+        members[0]._id,
         serviceAccount,
       );
       expect(result).toBe('last_member');
-      expect(deleteSpy).not.toHaveBeenCalled();
+      expect(users.findById(members[0]._id)).not.toBeNull();
     });
 
-    it('retries putting a member back when the first insert fails', async () => {
-      const { team, serviceAccount, users } = await setupTeam(2);
-      // Simulate a concurrent removal: two people before the delete, none after.
-      // Widened to SpyInstance: the Mongoose overloads type these mocks as never.
-      const count: jest.SpyInstance = jest.spyOn(User, 'countDocuments');
-      count.mockResolvedValueOnce(2).mockResolvedValueOnce(0);
-      const insert: jest.SpyInstance = jest.spyOn(User.collection, 'insertOne');
-      insert.mockRejectedValueOnce(new Error('transient'));
+    it('removes a member while another person remains', async () => {
+      const { team, serviceAccount, members } = await setupTeam(2);
 
       const result = await deleteTeamMember(
         team._id,
-        users[0]._id.toString(),
+        members[0]._id,
         serviceAccount,
       );
-      expect(result).toBe('last_member');
-      expect(await User.findById(users[0]._id)).not.toBeNull();
+      expect(result).toBe('deleted');
+      expect(users.findById(members[0]._id)).toBeNull();
     });
 
-    it('treats a duplicate _id on restore as already restored', async () => {
-      const { team, serviceAccount, users } = await setupTeam(2);
-      const count: jest.SpyInstance = jest.spyOn(User, 'countDocuments');
-      count.mockResolvedValueOnce(2).mockResolvedValueOnce(0);
-      const insert: jest.SpyInstance = jest.spyOn(User.collection, 'insertOne');
-      insert.mockRejectedValueOnce(
-        Object.assign(new Error('E11000'), {
-          code: 11000,
-          keyPattern: { _id: 1 },
-        }),
-      );
+    it('does not remove a service account as a member', async () => {
+      const { team, serviceAccount } = await setupTeam(2);
 
       const result = await deleteTeamMember(
         team._id,
-        users[0]._id.toString(),
+        serviceAccount,
         serviceAccount,
       );
-      expect(result).toBe('last_member');
-      expect(insert).toHaveBeenCalledTimes(1);
+      expect(result).toBe('not_found');
+      expect(users.findById(serviceAccount)).not.toBeNull();
     });
   });
 });

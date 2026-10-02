@@ -2,11 +2,13 @@ import _ from 'lodash';
 import { ObjectId } from 'mongodb';
 import mongoose from 'mongoose';
 
+import { listOrgApiKeys } from '@/controllers/orgApiKey';
+import { getDb } from '@/db';
+import * as teams from '@/db/repos/teams';
+import * as users from '@/db/repos/users';
 import { getAgent, getLoggedInAgent, getServer } from '@/fixtures';
 import Alert, { AlertSource, AlertThresholdType } from '@/models/alert';
-import Team from '@/models/team';
 import TeamInvite from '@/models/teamInvite';
-import User from '@/models/user';
 
 describe('team router', () => {
   const server = getServer();
@@ -43,7 +45,7 @@ describe('team router', () => {
   it('GET /team reflects isMetricsSeriesTableEnabled when set', async () => {
     const { agent, team } = await getLoggedInAgent(server);
 
-    await Team.findByIdAndUpdate(team._id, {
+    teams.update(team._id, {
       isMetricsSeriesTableEnabled: true,
     });
 
@@ -158,11 +160,11 @@ describe('team router', () => {
 
   it('GET /team/members', async () => {
     const { agent, team } = await getLoggedInAgent(server);
-    await User.create({
+    users.create({
       email: 'user1@example.com',
       team: team.id,
     });
-    await User.create({
+    users.create({
       email: 'user2@example.com',
       team: team.id,
     });
@@ -254,7 +256,7 @@ describe('team router', () => {
     const { agent, team } = await getLoggedInAgent(server);
 
     // Create a user with lowercase email
-    await User.create({
+    users.create({
       email: 'existinguser@example.com',
       team: team.id,
     });
@@ -320,7 +322,7 @@ describe('team router', () => {
   it('DELETE /team/member/:userId removes a user', async () => {
     const { agent, team } = await getLoggedInAgent(server);
 
-    const user1 = await User.create({
+    const user1 = users.create({
       email: 'user1@example.com',
       team: team.id,
     });
@@ -338,13 +340,13 @@ describe('team router', () => {
     const res = await agent.delete(`/team/member/${user._id}`).expect(400);
 
     expect(res.body.message).toBe('Cannot remove the last team member');
-    expect(await User.findById(user._id)).not.toBeNull();
+    expect(users.findById(user._id)).not.toBeNull();
   });
 
   it('DELETE /team/member/:userId updates alerts created by the removed user', async () => {
     const { agent, team, user } = await getLoggedInAgent(server);
 
-    const user1 = await User.create({
+    const user1 = users.create({
       email: 'user1@example.com',
       team: team.id,
     });
@@ -381,9 +383,7 @@ describe('team router', () => {
 
     const alertAfterUserDeletion = await Alert.findById(alert._id);
     expect(alertAfterUserDeletion).not.toBeNull();
-    expect(alertAfterUserDeletion?.createdBy?.toString()).toEqual(
-      user.id.toString(),
-    );
+    expect(alertAfterUserDeletion?.createdBy?.toString()).toEqual(user._id);
 
     // Ensure alert in another team is not modified
     const alertInAnotherTeamAfterDeletion = await Alert.findById(
@@ -503,12 +503,12 @@ describe('team router', () => {
     it('hides other teams keys', async () => {
       const { agent } = await getLoggedInAgent(server);
       // OSS allows a single team, so plant a key under a different team id.
-      const other = await User.create({
-        team: new mongoose.Types.ObjectId(),
+      const other = users.create({
+        team: new mongoose.Types.ObjectId().toHexString(),
         email: 'sa@service-accounts.hyperdx.invalid',
         name: 'other team',
         isVirtual: true,
-        createdBy: new mongoose.Types.ObjectId(),
+        createdBy: new mongoose.Types.ObjectId().toHexString(),
       });
       const list = await agent.get('/team/api-keys').expect(200);
       expect(list.body.data).toHaveLength(0);
@@ -517,19 +517,19 @@ describe('team router', () => {
         .send({ description: 'mine now' })
         .expect(404);
       await agent.delete(`/team/api-keys/${other._id}`).expect(404);
-      expect((await User.findById(other._id))?.revokedAt).toBeUndefined();
+      expect(users.findById(other._id)?.revokedAt).toBeUndefined();
     });
 
     it('keeps working after the creator is deleted', async () => {
-      const { agent, user } = await getLoggedInAgent(server);
+      const { agent, team, user } = await getLoggedInAgent(server);
       const { body: created } = await agent
         .post('/team/api-keys')
         .send(body)
         .expect(200);
-      await User.deleteOne({ _id: user._id });
+      users.deleteById(user._id);
 
-      const key = await User.findById(created.id).populate('createdBy');
-      expect(key?.createdBy).toBeNull();
+      const [key] = listOrgApiKeys(team._id);
+      expect(key.createdBy).toBeNull();
       await getAgent(server)
         .get('/api/v2')
         .set('Authorization', `Bearer ${created.key}`)
@@ -556,12 +556,14 @@ describe('team router', () => {
         .expect(200);
       // Give the service account the signed-in user's password hash, so a
       // correct password is presented and only the service-account check stops it.
-      const human = await User.findById(user._id).select('+hash +salt');
-      const account = await User.findByIdAndUpdate(
-        created.id,
-        { hash: human?.get('hash'), salt: human?.get('salt') },
-        { new: true },
-      );
+      getDb()
+        .prepare(
+          `UPDATE users SET (hash, salt) =
+            (SELECT hash, salt FROM users WHERE id = @human)
+          WHERE id = @account`,
+        )
+        .run({ human: user._id, account: created.id });
+      const account = users.findById(created.id);
 
       const res = await getAgent(server)
         .post('/login/password')

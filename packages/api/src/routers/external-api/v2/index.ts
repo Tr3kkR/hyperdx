@@ -1,5 +1,4 @@
 import express from 'express';
-import omit from 'lodash/omit';
 
 import { EXTERNAL_API_RATE_LIMIT_MAX } from '@/config';
 import { validateUserAccessKey } from '@/middleware/auth';
@@ -25,11 +24,20 @@ const defaultRateLimiter = rateLimiter({
 });
 
 router.get('/', validateUserAccessKey, (req, res) => {
-  const user = req.user?.toJSON();
   res.json({
     version: 'v2',
-    // A service account's accessKey is its org key hash; don't hand it out.
-    user: user?.isVirtual ? omit(user, 'accessKey') : user,
+    user: req.user && {
+      _id: req.user._id,
+      // A service account's accessKey is its org key hash; don't hand it out.
+      ...(req.user.isVirtual ? {} : { accessKey: req.user.accessKey }),
+      createdAt: req.user.createdAt,
+      email: req.user.email,
+      isVirtual: req.user.isVirtual,
+      name: req.user.name,
+      onboardingData: req.user.onboardingData,
+      team: req.user.team,
+      updatedAt: req.user.updatedAt,
+    },
   });
 });
 

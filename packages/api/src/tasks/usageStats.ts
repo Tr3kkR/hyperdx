@@ -23,11 +23,10 @@ import os from 'os';
 
 import { ClickhouseClient } from '@/clickhouse';
 import * as config from '@/config';
-import { NOT_VIRTUAL } from '@/controllers/user';
+import * as teams from '@/db/repos/teams';
+import * as users from '@/db/repos/users';
 import Connection from '@/models/connection';
 import { Source, SourceDocument } from '@/models/source';
-import Team from '@/models/team';
-import User from '@/models/user';
 
 const USAGE_STATS_SERVICE_NAME = 'hyperdx-oss-usage-stats';
 const USAGE_STATS_URL = 'https://in-otel.hyperdx.io/v1/logs';
@@ -228,13 +227,8 @@ async function getUsageStats() {
   try {
     const nowInMs = Date.now();
     const [userCounts, team, chTables] = await Promise.all([
-      User.countDocuments(NOT_VIRTUAL),
-      Team.find(
-        {},
-        {
-          _id: 1,
-        },
-      ).limit(1),
+      users.countUsers(),
+      teams.list().slice(0, 1),
       getClickhouseTableSize(),
     ]);
     const clusterId = team[0]?._id.toString();

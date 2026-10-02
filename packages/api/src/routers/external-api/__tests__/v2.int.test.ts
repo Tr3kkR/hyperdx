@@ -1,8 +1,8 @@
 import { createOrgApiKey } from '@/controllers/orgApiKey';
 import * as userController from '@/controllers/user';
+import * as users from '@/db/repos/users';
 import { getLoggedInAgent, getServer } from '@/fixtures';
 import Dashboard from '@/models/dashboard';
-import User from '@/models/user';
 
 describe('external api v2', () => {
   const server = getServer();
@@ -83,16 +83,13 @@ describe('external api v2', () => {
 
     it('rejects expired and revoked keys', async () => {
       const { agent, doc, key } = await setup();
-      await User.updateOne(
-        { _id: doc._id },
-        { expiresAt: new Date(Date.now() - 1000) },
-      );
+      users.update(doc._id, { expiresAt: new Date(Date.now() - 1000) });
       await agent
         .get('/api/v2')
         .set('Authorization', `Bearer ${key}`)
         .expect(401);
 
-      await User.updateOne({ _id: doc._id }, { revokedAt: new Date() });
+      users.update(doc._id, { revokedAt: new Date() });
       await agent
         .get('/api/v2')
         .set('Authorization', `Bearer ${key}`)
@@ -105,12 +102,7 @@ describe('external api v2', () => {
         .get('/api/v2')
         .set('Authorization', `Bearer ${key}`)
         .expect(200);
-      let lastUsedAt: Date | null | undefined = null;
-      for (let i = 0; i < 20 && lastUsedAt == null; i++) {
-        await new Promise(r => setTimeout(r, 50));
-        lastUsedAt = (await User.findById(doc._id))?.lastUsedAt;
-      }
-      expect(lastUsedAt).toBeInstanceOf(Date);
+      expect(users.findById(doc._id)?.lastUsedAt).toBeInstanceOf(Date);
     });
 
     it('authenticates MCP requests and rejects revoked keys', async () => {
@@ -126,7 +118,7 @@ describe('external api v2', () => {
       expect(ok.status).toBe(200);
       expect(ok.text).toContain('clickstack_save_alert');
 
-      await User.updateOne({ _id: doc._id }, { revokedAt: new Date() });
+      users.update(doc._id, { revokedAt: new Date() });
       expect((await listTools()).status).toBe(401);
     });
 
@@ -134,7 +126,9 @@ describe('external api v2', () => {
       const { agent, key } = await setup();
       jest
         .spyOn(userController, 'findUserByAccessKey')
-        .mockRejectedValueOnce(new Error('mongo unavailable'));
+        .mockImplementationOnce(() => {
+          throw new Error('database unavailable');
+        });
       await agent
         .get('/api/v2')
         .set('Authorization', `Bearer ${key}`)

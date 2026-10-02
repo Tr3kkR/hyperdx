@@ -57,7 +57,6 @@ router.post(
     try {
       const { teamId, userId } = getNonNullUserWithTeam(req);
       const { doc, key } = await createOrgApiKey(teamId, userId, req.body);
-      await doc.populate('createdBy', 'name email');
       orgApiKeyOperations.add(1, { operation: 'create' });
       res.json({ ...formatOrgApiKey(doc), key });
     } catch (e) {

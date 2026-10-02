@@ -5,8 +5,9 @@ import { serializeError } from 'serialize-error';
 
 import * as config from '@/config';
 import { touchOrgApiKeyLastUsed } from '@/controllers/orgApiKey';
+import { LOCAL_APP_TEAM_ID } from '@/controllers/team';
 import { findUserByAccessKey, ORG_API_KEY_PREFIX } from '@/controllers/user';
-import type { UserDocument } from '@/models/user';
+import type { UserDoc } from '@/db/repos/users';
 import {
   getActiveTraceId,
   getCounter,
@@ -21,7 +22,7 @@ declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace Express {
     // eslint-disable-next-line @typescript-eslint/no-empty-object-type
-    interface User extends UserDocument {}
+    interface User extends UserDoc {}
     interface Request {
       _hdx_connection?: Connection;
     }
@@ -159,11 +160,14 @@ export function isUserAuthenticated(
     // If local app mode is enabled, skip authentication
     logger.warn('Skipping authentication in local app mode');
     req.user = {
-      // @ts-expect-error local app mode uses a synthetic string id, not an ObjectId
       _id: '_local_user_',
       email: 'local-user@hyperdx.io',
-      // @ts-expect-error local app mode uses a synthetic string team, not an ObjectId
-      team: '_local_team_',
+      team: LOCAL_APP_TEAM_ID,
+      accessKey: '',
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+      onboardingData: { completedTasks: [], isDismissed: false },
+      isVirtual: false,
     };
     setBusinessContext({
       teamId: '_local_team_',
