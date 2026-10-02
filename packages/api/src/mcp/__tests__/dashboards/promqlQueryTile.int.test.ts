@@ -7,9 +7,11 @@ import {
   seedTimeSeriesTagsTable,
 } from '@/fixtures';
 import { callTool, getFirstText } from '@/mcp/__tests__/mcpTestUtils';
-import Connection from '@/models/connection';
 import Dashboard from '@/models/dashboard';
-import { Source } from '@/models/source';
+import {
+  createConnectionFixture,
+  createSourceFixture,
+} from '@/test/sqliteMetadata';
 
 import { setupDashboardTests } from './setup';
 
@@ -50,7 +52,7 @@ describe('MCP query_tile - PromQL tiles', () => {
   });
 
   const createClickhouseSource = () =>
-    Source.create({
+    createSourceFixture({
       kind: SourceKind.Promql,
       team: ctx.team._id,
       connection: ctx.connection._id,
@@ -60,7 +62,7 @@ describe('MCP query_tile - PromQL tiles', () => {
     });
 
   const createPrometheusSource = async () => {
-    const connection = await Connection.create({
+    const connection = createConnectionFixture({
       team: ctx.team._id,
       name: 'Prom',
       host: 'http://user:secret@prom.example.com',
@@ -68,7 +70,7 @@ describe('MCP query_tile - PromQL tiles', () => {
       password: '',
       isPrometheusEndpoint: true,
     });
-    return Source.create({
+    return createSourceFixture({
       kind: SourceKind.Promql,
       team: ctx.team._id,
       connection: connection._id,

@@ -26,9 +26,11 @@ import {
   getServer,
   seedTimeSeriesTagsTable,
 } from '@/fixtures';
-import Connection from '@/models/connection';
-import { Source } from '@/models/source';
 import { PROMETHEUS_MAX_EXEMPLAR_WINDOW_SEC } from '@/routers/api/prometheus';
+import {
+  createConnectionFixture,
+  createSourceFixture,
+} from '@/test/sqliteMetadata';
 
 const mockFetch = jest.mocked(global.fetch);
 
@@ -106,7 +108,7 @@ describe('prometheus router', () => {
       promqlBackend?: PromqlSourceBackend;
     } = {},
   ) =>
-    Source.create({
+    createSourceFixture({
       kind: SourceKind.Promql,
       team: connection.team,
       connection: connection._id,
@@ -120,7 +122,7 @@ describe('prometheus router', () => {
     teamId: Types.ObjectId,
     host = 'http://prom.example.com',
   ) => {
-    const connection = await Connection.create({
+    const connection = createConnectionFixture({
       team: teamId,
       name: 'Prom',
       host,
@@ -139,7 +141,7 @@ describe('prometheus router', () => {
       promqlBackend?: PromqlSourceBackend;
     },
   ) => {
-    const connection = await Connection.create({
+    const connection = createConnectionFixture({
       team: teamId,
       name: 'CH',
       host: config.CLICKHOUSE_HOST,
@@ -2663,7 +2665,7 @@ describe('prometheus router', () => {
       async (method, path) => {
         const { agent, team } = await getLoggedInAgent(server);
         const promql = await seedPrometheusSource(team._id);
-        const logSource = await Source.create({
+        const logSource = createSourceFixture({
           kind: SourceKind.Log,
           team: team._id,
           connection: promql.connection,

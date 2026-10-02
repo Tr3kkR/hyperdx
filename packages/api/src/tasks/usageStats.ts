@@ -23,10 +23,10 @@ import os from 'os';
 
 import { ClickhouseClient } from '@/clickhouse';
 import * as config from '@/config';
+import * as connectionsRepo from '@/db/repos/connections';
+import * as sourcesRepo from '@/db/repos/sources';
 import * as teams from '@/db/repos/teams';
 import * as users from '@/db/repos/users';
-import Connection from '@/models/connection';
-import { Source, SourceDocument } from '@/models/source';
 
 const USAGE_STATS_SERVICE_NAME = 'hyperdx-oss-usage-stats';
 const USAGE_STATS_URL = 'https://in-otel.hyperdx.io/v1/logs';
@@ -132,7 +132,7 @@ export async function sendUsageStats(fields: AnyValueMap): Promise<void> {
   await provider.forceFlush();
 }
 
-function extractTableNames(source: SourceDocument): string[] {
+function extractTableNames(source: sourcesRepo.SourceDoc): string[] {
   const tables: string[] = [];
   if (source.kind === SourceKind.Metric) {
     // Cast to TMetricSource to access metricTables after kind narrowing
@@ -149,9 +149,8 @@ function extractTableNames(source: SourceDocument): string[] {
 }
 
 const getClickhouseTableSize = async () => {
-  // fetch mongo data
-  const connections = await Connection.find().select('+password');
-  const sources = await Source.find();
+  const connections = connectionsRepo.list(undefined, true);
+  const sources = sourcesRepo.list();
 
   // build map for each db instance
   const distributedTableMap = new Map<string, string[]>();
@@ -181,7 +180,10 @@ const getClickhouseTableSize = async () => {
     query_params.dbName = dbName;
 
     // find connection
-    const connection = connections.find(c => c.id === connectionId);
+    const publicConnection = connections.find(c => c.id === connectionId);
+    const connection =
+      publicConnection &&
+      connectionsRepo.findByIdWithPassword(connectionId, publicConnection.team);
     if (!connection) continue;
 
     // query clickhouse

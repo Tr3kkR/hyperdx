@@ -3,8 +3,11 @@ import { Types } from 'mongoose';
 
 import * as config from '@/config';
 import { clearBackendProbeCache } from '@/controllers/promql';
+import * as connections from '@/db/repos/connections';
 import { getAgent, getLoggedInAgent, getServer } from '@/fixtures';
-import Connection from '@/models/connection';
+import {
+  createConnectionFixture,
+} from '@/test/sqliteMetadata';
 
 const mockFetch = jest.mocked(global.fetch);
 
@@ -33,15 +36,13 @@ describe('connections router', () => {
   it('only returns connections belonging to the current team through GET /connections', async () => {
     const { agent, team } = await getLoggedInAgent(server);
 
-    await Connection.create({
-      team: team._id,
+    connections.create(String(team._id), {
       name: 'My Team Connection',
       host: config.CLICKHOUSE_HOST,
       username: 'default',
       password: '',
     });
-    await Connection.create({
-      team: new ObjectId(),
+    connections.create(String(new ObjectId()), {
       name: 'Other Team Connection',
       host: config.CLICKHOUSE_HOST,
       username: 'default',
@@ -55,7 +56,7 @@ describe('connections router', () => {
   });
 
   it('persists isPrometheusEndpoint through POST /connections', async () => {
-    const { agent } = await getLoggedInAgent(server);
+    const { agent, team } = await getLoggedInAgent(server);
 
     const res = await agent
       .post('/connections')
@@ -68,7 +69,7 @@ describe('connections router', () => {
       })
       .expect(200);
 
-    const stored = await Connection.findById(res.body.id);
+    const stored = connections.findById(res.body.id, String(team._id));
     expect(stored?.host).toBe('http://thanos:10902');
     expect(stored?.isPrometheusEndpoint).toBe(true);
   });
@@ -76,8 +77,7 @@ describe('connections router', () => {
   it('persists isPrometheusEndpoint through PUT /connections/:id', async () => {
     const { agent, team } = await getLoggedInAgent(server);
 
-    const created = await Connection.create({
-      team: team._id,
+    const created = connections.create(String(team._id), {
       name: 'No-prom',
       host: config.CLICKHOUSE_HOST,
       username: 'default',
@@ -96,7 +96,7 @@ describe('connections router', () => {
       })
       .expect(200);
 
-    const stored = await Connection.findById(created._id);
+    const stored = connections.findById(created._id, String(team._id));
     expect(stored?.host).toBe('http://thanos:10902');
     expect(stored?.isPrometheusEndpoint).toBe(true);
   });
@@ -104,8 +104,7 @@ describe('connections router', () => {
   it('toggles isPrometheusEndpoint back to false through PUT', async () => {
     const { agent, team } = await getLoggedInAgent(server);
 
-    const created = await Connection.create({
-      team: team._id,
+    const created = connections.create(String(team._id), {
       name: 'Prom',
       host: 'http://thanos:10902',
       username: '',
@@ -125,14 +124,14 @@ describe('connections router', () => {
       })
       .expect(200);
 
-    const stored = await Connection.findById(created._id);
+    const stored = connections.findById(created._id, String(team._id));
     expect(stored?.host).toBe(config.CLICKHOUSE_HOST);
     expect(stored?.isPrometheusEndpoint).toBe(false);
   });
 
   describe('GET /connections/:id/prometheus-http-api', () => {
     const createClickHouseConnection = (teamId: Types.ObjectId) =>
-      Connection.create({
+      createConnectionFixture({
         team: teamId,
         name: 'CH',
         host: config.CLICKHOUSE_HOST,
@@ -153,7 +152,7 @@ describe('connections router', () => {
 
     it("returns 404 for another team's connection", async () => {
       const { agent } = await getLoggedInAgent(server);
-      const other = await Connection.create({
+      const other = createConnectionFixture({
         team: new ObjectId(),
         name: 'Other',
         host: config.CLICKHOUSE_HOST,
@@ -169,7 +168,7 @@ describe('connections router', () => {
 
     it('reports a Prometheus endpoint as not serving it, without probing', async () => {
       const { agent, team } = await getLoggedInAgent(server);
-      const connection = await Connection.create({
+      const connection = createConnectionFixture({
         team: team._id,
         name: 'Thanos',
         host: 'http://thanos:10902',

@@ -1,7 +1,7 @@
 const mockQuery = jest.fn();
 const mockGetConnectionById = jest.fn();
 
-jest.mock('@/models/source', () => ({}));
+jest.mock('@/db/repos/sources', () => ({}));
 jest.mock('@/controllers/sources', () => ({}));
 jest.mock('@/controllers/connection', () => ({
   getConnectionById: (...args: unknown[]) => mockGetConnectionById(...args),

@@ -4,6 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { ObjectId } from 'mongodb';
 
 import * as config from '@/config';
+import type { SourceDoc } from '@/db/repos/sources';
 import {
   bucketExponentialHistogramObservations,
   bulkInsertLogs,
@@ -21,9 +22,12 @@ import {
 import * as denoise from '@/mcp/tools/query/denoise';
 import * as patternDrilldown from '@/mcp/tools/query/patternDrilldown';
 import { McpContext } from '@/mcp/tools/types';
-import Connection from '@/models/connection';
-import { LogSource, Source, type SourceDocument } from '@/models/source';
 import * as Team from '@/db/repos/teams';
+import {
+  createConnectionFixture,
+  createSourceFixture,
+  setSourceTableFilterFixture,
+} from '@/test/sqliteMetadata';
 
 import { callTool, createTestClient, getFirstText } from './mcpTestUtils';
 
@@ -31,8 +35,8 @@ describe('MCP Query Tools', () => {
   const server = getServer();
   let team: any;
   let user: any;
-  let traceSource: SourceDocument;
-  let logSource: SourceDocument;
+  let traceSource: SourceDoc;
+  let logSource: SourceDoc;
   let connection: any;
   let client: Client;
 
@@ -45,7 +49,7 @@ describe('MCP Query Tools', () => {
     team = result.team;
     user = result.user;
 
-    connection = await Connection.create({
+    connection = await createConnectionFixture({
       team: team._id,
       name: 'Default',
       host: config.CLICKHOUSE_HOST,
@@ -53,7 +57,7 @@ describe('MCP Query Tools', () => {
       password: config.CLICKHOUSE_PASSWORD,
     });
 
-    traceSource = await Source.create({
+    traceSource = await createSourceFixture({
       kind: SourceKind.Trace,
       team: team._id,
       from: {
@@ -65,7 +69,7 @@ describe('MCP Query Tools', () => {
       name: 'Traces',
     });
 
-    logSource = await Source.create({
+    logSource = await createSourceFixture({
       kind: SourceKind.Log,
       team: team._id,
       from: {
@@ -1220,11 +1224,7 @@ describe('MCP Query Tools', () => {
       });
 
       it('applies the source table filter to mining and to the drill-down', async () => {
-        // The field lives on the Log discriminator; Source.updateOne drops it.
-        await LogSource.updateOne(
-          { _id: logSource._id },
-          { $set: { tableFilterExpression: "ServiceName != 'svc-b'" } },
-        );
+        setSourceTableFilterFixture(logSource._id, "ServiceName != 'svc-b'");
         const output = await mine({});
         const p = findPattern(output, 'Sending <*> rows');
         expect(p.sampleCount).toBe(6);
@@ -1237,10 +1237,7 @@ describe('MCP Query Tools', () => {
       });
 
       it('keeps the table filter and warns when the where filter cannot be rendered as SQL', async () => {
-        await LogSource.updateOne(
-          { _id: logSource._id },
-          { $set: { tableFilterExpression: "ServiceName != 'svc-b'" } },
-        );
+        setSourceTableFilterFixture(logSource._id, "ServiceName != 'svc-b'");
         const spy = jest
           .spyOn(patternDrilldown, 'userWhereAsSql')
           .mockRejectedValueOnce(new Error('cannot render'));
@@ -1586,7 +1583,7 @@ describe('MCP Query Tools', () => {
 
       it("rejects another team's sourceId as not found", async () => {
         const otherTeam = Team.create({ name: 'Other Team' });
-        const otherSource = await Source.create({
+        const otherSource = createSourceFixture({
           kind: SourceKind.Log,
           team: otherTeam._id,
           from: {
@@ -1610,7 +1607,7 @@ describe('MCP Query Tools', () => {
 
       // $__sourceTable would otherwise expand to a table on another server.
       it('rejects a sourceId whose connection differs from connectionId', async () => {
-        const otherConnection = await Connection.create({
+        const otherConnection = createConnectionFixture({
           team: team._id,
           name: 'Other',
           host: config.CLICKHOUSE_HOST,
@@ -1817,7 +1814,7 @@ describe('MCP Query Tools', () => {
       });
 
       it('does not send a source whose table is missing back to clickstack_list_sources', async () => {
-        const missing = await Source.create({
+        const missing = createSourceFixture({
           kind: SourceKind.Log,
           team: team._id,
           from: {
@@ -1868,10 +1865,10 @@ describe('MCP Query Tools', () => {
 
     describe('infrastructure errors (unreachable ClickHouse)', () => {
       let deadConnection: any;
-      let deadSource: SourceDocument;
+      let deadSource: SourceDoc;
 
       beforeEach(async () => {
-        deadConnection = await Connection.create({
+        deadConnection = await createConnectionFixture({
           team: team._id,
           name: 'Dead',
           host: 'http://localhost:1',
@@ -1879,7 +1876,7 @@ describe('MCP Query Tools', () => {
           password: '',
         });
 
-        deadSource = await Source.create({
+        deadSource = await createSourceFixture({
           kind: SourceKind.Trace,
           team: team._id,
           from: {
@@ -2042,7 +2039,7 @@ describe('MCP Query Tools', () => {
 
   describe('Metric sources (timeseries + table)', () => {
     const createMetricSource = () =>
-      Source.create({
+      createSourceFixture({
         kind: SourceKind.Metric,
         team: team._id,
         from: { databaseName: DEFAULT_DATABASE, tableName: '' },

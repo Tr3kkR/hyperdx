@@ -1,3 +1,4 @@
+import { SourceKind, type TSourceNoId } from '@hyperdx/common-utils/dist/types';
 import http from 'http';
 import request from 'supertest';
 
@@ -12,8 +13,8 @@ import {
   executeSqlCommand,
 } from '@/fixtures';
 import { mongooseConnection } from '@/models';
-import Connection from '@/models/connection';
-import { LogSource } from '@/models/source';
+import * as connectionsRepo from '@/db/repos/connections';
+import * as sourcesRepo from '@/db/repos/sources';
 import * as users from '@/db/repos/users';
 import type { UserDoc } from '@/db/repos/users';
 
@@ -123,28 +124,27 @@ async function sourceFixture(name: string, connectionName = name) {
   await executeSqlCommand(
     `INSERT INTO ${rollup} SELECT toDateTime('${fixtureTimestamp}'), 'LogAttributes', concat('key', leftPad(toString(number), 3, '0')), 'value', 100-number FROM numbers(100)`,
   );
-  let connection = await Connection.findOne({
-    team: user.team,
-    name: connectionName,
-  });
-  connection ??= await Connection.create({
-    team: user.team,
+  const team = user.team!;
+  let connection = connectionsRepo
+    .list(team)
+    .find(c => c.name === connectionName);
+  connection ??= connectionsRepo.create(team, {
     name: connectionName,
     host: config.CLICKHOUSE_HOST,
     username: config.CLICKHOUSE_USER,
     password: config.CLICKHOUSE_PASSWORD,
   });
-  let source = await LogSource.findOne({ team: user.team, name });
-  source ??= await LogSource.create({
+  let source = sourcesRepo.list(team).find(s => s.name === name);
+  source ??= sourcesRepo.create(team, {
+    kind: SourceKind.Log,
     name,
-    team: user.team,
     connection: connection._id,
     from: { databaseName: 'default', tableName: table },
     timestampValueExpression: 'Timestamp',
     bodyExpression: 'Body',
     eventAttributesExpression: 'LogAttributes',
     metadataMaterializedViews: { kvRollupTable: rollup, granularity: '1 hour' },
-  });
+  } as TSourceNoId);
   return source;
 }
 

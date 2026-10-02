@@ -13,7 +13,7 @@ jest.mock('@/mcp/tools/query/helpers', () => {
   };
 });
 
-jest.mock('@/models/source', () => ({}));
+jest.mock('@/db/repos/sources', () => ({}));
 jest.mock('@/controllers/sources', () => ({
   getSource: (...args: unknown[]) => mockGetSource(...args),
 }));

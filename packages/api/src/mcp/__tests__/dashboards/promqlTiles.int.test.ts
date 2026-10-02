@@ -2,7 +2,9 @@ import { DisplayType, SourceKind } from '@hyperdx/common-utils/dist/types';
 
 import { callTool, getFirstText } from '@/mcp/__tests__/mcpTestUtils';
 import Dashboard from '@/models/dashboard';
-import { Source } from '@/models/source';
+import {
+  createSourceFixture,
+} from '@/test/sqliteMetadata';
 
 import { setupDashboardTests } from './setup';
 
@@ -11,7 +13,7 @@ describe('MCP Dashboard Tools - PromQL tiles and label filters', () => {
   let promqlSourceId: string;
 
   beforeEach(async () => {
-    const source = await Source.create({
+    const source = createSourceFixture({
       kind: SourceKind.Promql,
       team: ctx.team._id,
       connection: ctx.connection._id,

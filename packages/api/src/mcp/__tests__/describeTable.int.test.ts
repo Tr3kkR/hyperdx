@@ -9,8 +9,10 @@ import {
   getTestFixtureClickHouseClient,
 } from '@/fixtures';
 import { McpContext } from '@/mcp/tools/types';
-import Connection from '@/models/connection';
-import { Source } from '@/models/source';
+import {
+  createConnectionFixture,
+  createSourceFixture,
+} from '@/test/sqliteMetadata';
 
 import { callTool, createTestClient, getFirstText } from './mcpTestUtils';
 
@@ -65,7 +67,7 @@ describe('clickstack_describe_table', () => {
 
   beforeEach(async () => {
     const { team, user } = await getLoggedInAgent(server);
-    connection = await Connection.create({
+    connection = createConnectionFixture({
       team: team._id,
       name: 'Default',
       host: config.CLICKHOUSE_HOST,
@@ -197,7 +199,7 @@ describe('clickstack_describe_table', () => {
   });
 
   it('points to clickstack_describe_source when the table backs a source', async () => {
-    const source = await Source.create({
+    const source = createSourceFixture({
       kind: SourceKind.Log,
       team: connection.team,
       from: { databaseName: DATABASE, tableName: 'events' },
@@ -205,7 +207,7 @@ describe('clickstack_describe_table', () => {
       connection: connection._id,
       name: 'Events',
     });
-    const metricSource = await Source.create({
+    const metricSource = createSourceFixture({
       kind: SourceKind.Metric,
       team: connection.team,
       from: { databaseName: DATABASE, tableName: '' },
@@ -237,14 +239,14 @@ describe('clickstack_describe_table', () => {
   });
 
   it('does not match a source on another connection', async () => {
-    const otherConnection = await Connection.create({
+    const otherConnection = createConnectionFixture({
       team: connection.team,
       name: 'Other',
       host: config.CLICKHOUSE_HOST,
       username: config.CLICKHOUSE_USER,
       password: config.CLICKHOUSE_PASSWORD,
     });
-    await Source.create({
+    createSourceFixture({
       kind: SourceKind.Log,
       team: connection.team,
       from: { databaseName: DATABASE, tableName: 'events' },
@@ -321,7 +323,7 @@ describe('clickstack_describe_table', () => {
   });
 
   it("does not use another team's connection", async () => {
-    const otherConnection = await Connection.create({
+    const otherConnection = createConnectionFixture({
       team: new mongoose.Types.ObjectId(),
       name: 'Other',
       host: config.CLICKHOUSE_HOST,

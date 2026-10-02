@@ -3,6 +3,7 @@ import { SourceKind } from '@hyperdx/common-utils/dist/types';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 
 import * as config from '@/config';
+import * as sourcesRepo from '@/db/repos/sources';
 import {
   clearBackendProbeCache,
   CLICKHOUSE_PROMETHEUS_API_PREFIX,
@@ -15,8 +16,11 @@ import {
   getServer,
   seedTimeSeriesTagsTable,
 } from '@/fixtures';
-import Connection from '@/models/connection';
-import { Source } from '@/models/source';
+import {
+  createConnectionFixture,
+  createSourceFixture,
+  findSourceFixture,
+} from '@/test/sqliteMetadata';
 
 import { callTool, createTestClient, getFirstText } from './mcpTestUtils';
 
@@ -44,7 +48,7 @@ describe('MCP PromQL sources', () => {
   };
 
   const createPrometheusSource = async () => {
-    const connection = await Connection.create({
+    const connection = createConnectionFixture({
       team: team._id,
       name: 'Prometheus',
       host: 'http://user:secret@prom.example.com',
@@ -52,7 +56,7 @@ describe('MCP PromQL sources', () => {
       password: '',
       isPrometheusEndpoint: true,
     });
-    return Source.create({
+    return createSourceFixture({
       kind: SourceKind.Promql,
       team: team._id,
       connection: connection._id,
@@ -87,7 +91,7 @@ describe('MCP PromQL sources', () => {
 
   beforeEach(async () => {
     ({ team, user } = await getLoggedInAgent(server));
-    const connection = await Connection.create({
+    const connection = createConnectionFixture({
       team: team._id,
       name: 'Default',
       host: config.CLICKHOUSE_HOST,
@@ -96,7 +100,7 @@ describe('MCP PromQL sources', () => {
     });
     // Pinned so these tests read labels with SQL on any server version; the
     // HTTP API path is covered on its own below.
-    promqlSource = await Source.create({
+    promqlSource = createSourceFixture({
       kind: SourceKind.Promql,
       team: team._id,
       connection: connection._id,
@@ -289,7 +293,7 @@ describe('MCP PromQL sources', () => {
           );
 
       beforeEach(async () => {
-        autoSource = await Source.create({
+        autoSource = createSourceFixture({
           kind: SourceKind.Promql,
           team: team._id,
           connection: promqlSource.connection,
@@ -384,7 +388,7 @@ describe('MCP PromQL sources', () => {
     });
 
     it('keeps promqlBackend through a describe -> rename -> save round trip', async () => {
-      const pinned = await Source.create({
+      const pinned = createSourceFixture({
         kind: SourceKind.Promql,
         team: team._id,
         connection: promqlSource.connection,
@@ -407,9 +411,9 @@ describe('MCP PromQL sources', () => {
       });
       expect(result.isError).toBeFalsy();
 
-      const stored = await Source.findById(pinned._id);
+      const stored = findSourceFixture(pinned._id);
       expect(stored?.name).toBe('Renamed');
-      expect(stored?.get('promqlBackend')).toBe('clickhouse-http');
+      expect(Reflect.get(stored ?? {}, 'promqlBackend')).toBe('clickhouse-http');
     });
 
     it('sets promqlBackend when saving a new PromQL source', async () => {
@@ -424,8 +428,8 @@ describe('MCP PromQL sources', () => {
       });
 
       expect(result.isError).toBeFalsy();
-      const stored = await Source.findOne({ name: 'Pinned PromQL' });
-      expect(stored?.get('promqlBackend')).toBe('table-function');
+      const stored = sourcesRepo.list().find(s => s.name === 'Pinned PromQL');
+      expect(Reflect.get(stored ?? {}, 'promqlBackend')).toBe('table-function');
     });
 
     it('rejects a promqlBackend that is not one of the known backends', async () => {
@@ -440,7 +444,7 @@ describe('MCP PromQL sources', () => {
       });
 
       expect(result.isError).toBe(true);
-      expect(await Source.findOne({ name: 'Bad PromQL' })).toBeNull();
+      expect(sourcesRepo.list().find(s => s.name === 'Bad PromQL')).toBeUndefined();
     });
   });
 
@@ -470,7 +474,7 @@ describe('MCP PromQL sources', () => {
       });
 
       expect(result.isError).toBe(true);
-      expect(await Source.findById(promqlSource._id)).not.toBeNull();
+      expect(findSourceFixture(promqlSource._id)).not.toBeNull();
     });
 
     it('rejects kind promql in clickstack_save_source', async () => {
@@ -484,7 +488,9 @@ describe('MCP PromQL sources', () => {
       });
 
       expect(result.isError).toBe(true);
-      expect(await Source.countDocuments({ name: 'New PromQL' })).toBe(0);
+      expect(
+        sourcesRepo.list().filter(s => s.name === 'New PromQL'),
+      ).toHaveLength(0);
     });
   });
 });

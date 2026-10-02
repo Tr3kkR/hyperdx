@@ -1,6 +1,9 @@
 import type { ClickhouseClient } from '@hyperdx/common-utils/dist/clickhouse/node';
 import type { Metadata } from '@hyperdx/common-utils/dist/core/metadata';
-import type { ChartConfigWithOptDateRange } from '@hyperdx/common-utils/dist/types';
+import type {
+  ChartConfigWithOptDateRange,
+  TSource,
+} from '@hyperdx/common-utils/dist/types';
 
 import { registerExtensions } from '@/extensions';
 import type { AlertState, IAlert, IAlertError } from '@/models/alert';
@@ -8,12 +11,13 @@ import type {
   IAlertHistory,
   IAlertHistoryAnalytics,
 } from '@/models/alertHistory';
-import type { ISource } from '@/models/source';
 import type { AggregatedAlertHistory } from '@/tasks/checkAlerts';
 import type {
   AlertDetails,
   AlertProvider,
 } from '@/tasks/checkAlerts/providers';
+
+type ISource = TSource & { team: string };
 
 /**
  * Internal extension point, not a stable API: members follow processAlert and

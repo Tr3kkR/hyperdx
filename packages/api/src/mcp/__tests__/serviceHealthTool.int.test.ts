@@ -2,6 +2,7 @@ import { SourceKind } from '@hyperdx/common-utils/dist/types';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 
 import * as config from '@/config';
+import type { SourceDoc } from '@/db/repos/sources';
 import {
   bulkInsertData,
   DEFAULT_DATABASE,
@@ -11,8 +12,10 @@ import {
   getServer,
 } from '@/fixtures';
 import { McpContext } from '@/mcp/tools/types';
-import Connection from '@/models/connection';
-import { Source, type SourceDocument } from '@/models/source';
+import {
+  createConnectionFixture,
+  createSourceFixture,
+} from '@/test/sqliteMetadata';
 
 import { callTool, createTestClient, getFirstText } from './mcpTestUtils';
 
@@ -51,8 +54,8 @@ type ServiceReport = {
 describe('MCP Service Health Tool', () => {
   const server = getServer();
   let client: Client;
-  let traceSource: SourceDocument;
-  let logSource: SourceDocument;
+  let traceSource: SourceDoc;
+  let logSource: SourceDoc;
   const now = Date.now();
 
   async function insertSpans(windowStart: number, spans: Span[]) {
@@ -86,14 +89,14 @@ describe('MCP Service Health Tool', () => {
 
   beforeEach(async () => {
     const { team, user } = await getLoggedInAgent(server);
-    const connection = await Connection.create({
+    const connection = createConnectionFixture({
       team: team._id,
       name: 'Default',
       host: config.CLICKHOUSE_HOST,
       username: config.CLICKHOUSE_USER,
       password: config.CLICKHOUSE_PASSWORD,
     });
-    logSource = await Source.create({
+    logSource = createSourceFixture({
       kind: SourceKind.Log,
       team: team._id,
       from: { databaseName: DEFAULT_DATABASE, tableName: DEFAULT_LOGS_TABLE },
@@ -101,7 +104,7 @@ describe('MCP Service Health Tool', () => {
       connection: connection._id,
       name: 'Logs',
     });
-    traceSource = await Source.create({
+    traceSource = createSourceFixture({
       kind: SourceKind.Trace,
       team: team._id,
       from: { databaseName: DEFAULT_DATABASE, tableName: DEFAULT_TRACES_TABLE },

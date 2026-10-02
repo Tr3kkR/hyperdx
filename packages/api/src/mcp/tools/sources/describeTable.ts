@@ -19,7 +19,7 @@ import {
   validateObjectId,
 } from '@/mcp/utils/errors';
 import { MCP_TOOL_TIMEOUT_MS, runWithTimeout } from '@/mcp/utils/timeout';
-import { Source } from '@/models/source';
+import * as sourcesRepo from '@/db/repos/sources';
 import logger from '@/utils/logger';
 import { trimToolResponse } from '@/utils/trimToolResponse';
 
@@ -168,20 +168,18 @@ async function findSourcesForTable(args: {
   table: string;
 }) {
   try {
-    const sources = await Source.find({
-      team: args.teamId,
-      connection: args.connectionId,
-      'from.databaseName': args.database,
-      kind: { $ne: SourceKind.Promql },
-    }).lean();
-    return sources
+    return sourcesRepo
+      .list(args.teamId)
       .filter(
         s =>
-          s.from?.tableName === args.table ||
-          ('metricTables' in s &&
-            Object.values(s.metricTables ?? {}).includes(args.table)),
+          s.connection === args.connectionId.toLowerCase() &&
+          s.kind !== SourceKind.Promql &&
+          s.from?.databaseName === args.database &&
+          (s.from?.tableName === args.table ||
+            ('metricTables' in s &&
+              Object.values(s.metricTables ?? {}).includes(args.table))),
       )
-      .map(s => ({ id: s._id.toString(), name: s.name, kind: s.kind }));
+      .map(s => ({ id: s._id, name: s.name, kind: s.kind }));
   } catch (e) {
     // The schema is still worth returning without the source hint.
     logger.warn(

@@ -9,8 +9,10 @@ import {
 } from '@/fixtures';
 import { setupDashboardTests } from '@/mcp/__tests__/dashboards/setup';
 import { callTool, getFirstText } from '@/mcp/__tests__/mcpTestUtils';
-import Connection from '@/models/connection';
-import { Source } from '@/models/source';
+import {
+  createConnectionFixture,
+  createSourceFixture,
+} from '@/test/sqliteMetadata';
 
 const mockFetch = jest.mocked(global.fetch);
 // Set by jest.setup.ts before it stubs `fetch`.
@@ -52,7 +54,7 @@ describe('MCP clickstack_promql', () => {
   });
 
   const createClickhouseSource = () =>
-    Source.create({
+    createSourceFixture({
       kind: SourceKind.Promql,
       team: ctx.team._id,
       connection: ctx.connection._id,
@@ -62,7 +64,7 @@ describe('MCP clickstack_promql', () => {
     });
 
   const createPrometheusSource = async () => {
-    const connection = await Connection.create({
+    const connection = createConnectionFixture({
       team: ctx.team._id,
       name: 'Prom',
       host: 'http://user:secret@prom.example.com',
@@ -70,7 +72,7 @@ describe('MCP clickstack_promql', () => {
       password: '',
       isPrometheusEndpoint: true,
     });
-    return Source.create({
+    return createSourceFixture({
       kind: SourceKind.Promql,
       team: ctx.team._id,
       connection: connection._id,

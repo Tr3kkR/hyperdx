@@ -51,7 +51,7 @@ function setConfig(overrides: Record<string, string | undefined>) {
 import { DisplayType, SourceKind } from '@hyperdx/common-utils/dist/types';
 
 import { getAIModel, getChartConfigFromResolvedConfig } from '@/controllers/ai';
-import type { ISource } from '@/models/source';
+import type { SourceDoc as ISource } from '@/db/repos/sources';
 
 beforeEach(() => {
   setConfig({});

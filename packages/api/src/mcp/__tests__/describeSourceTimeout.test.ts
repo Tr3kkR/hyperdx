@@ -4,7 +4,7 @@ const mockMetadata = {
   getAllKeyValues: jest.fn(),
 };
 
-jest.mock('@/models/source', () => ({}));
+jest.mock('@/db/repos/sources', () => ({}));
 jest.mock('@/controllers/sources', () => ({ getSource: jest.fn() }));
 jest.mock('@/controllers/connection', () => ({
   getConnectionById: jest.fn(),
@@ -102,10 +102,10 @@ describe('clickstack_describe_source deadline', () => {
     jest.useFakeTimers();
     jest
       .mocked(getSource)
-      .mockResolvedValue(
+      .mockReturnValue(
         traceSource as unknown as Awaited<ReturnType<typeof getSource>>,
       );
-    jest.mocked(getConnectionById).mockResolvedValue({
+    jest.mocked(getConnectionById).mockReturnValue({
       host: 'http://localhost:8123',
       username: 'default',
       password: '',
@@ -297,7 +297,7 @@ describe('clickstack_describe_source deadline', () => {
     beforeEach(() => {
       jest
         .mocked(getSource)
-        .mockResolvedValue(
+        .mockReturnValue(
           metricSource as unknown as Awaited<ReturnType<typeof getSource>>,
         );
       mockMetadata.getColumns.mockResolvedValue([

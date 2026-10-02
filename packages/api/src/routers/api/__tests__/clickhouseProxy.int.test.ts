@@ -3,7 +3,7 @@ import http from 'http';
 import { gzipSync } from 'zlib';
 
 import { getLoggedInAgent, getServer } from '@/fixtures';
-import Connection from '@/models/connection';
+import { createConnectionFixture } from '@/test/sqliteMetadata';
 import logger from '@/utils/logger';
 
 // Use the real proxy instead of the blanket mock in jest.setup.ts; the int
@@ -73,7 +73,7 @@ describe('clickhouse-proxy forwarding', () => {
   });
 
   const createConnection = async (teamId: string) => {
-    const connection = await Connection.create({
+    const connection = await createConnectionFixture({
       team: teamId,
       name: 'Upstream Echo',
       host: upstreamUrl,

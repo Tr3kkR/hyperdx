@@ -20,10 +20,13 @@ import {
   makeExternalTile,
 } from '@/fixtures';
 import Alert, { AlertSource, AlertThresholdType } from '@/models/alert';
-import Connection from '@/models/connection';
 import Dashboard from '@/models/dashboard';
-import { Source } from '@/models/source';
 import Webhook, { WebhookService } from '@/models/webhook';
+import {
+  createConnectionFixture,
+  createSourceFixture,
+  setSourceKindFixture,
+} from '@/test/sqliteMetadata';
 import {
   ExternalDashboardTile,
   ExternalDashboardTileWithId,
@@ -162,7 +165,7 @@ describe('External API v2 Dashboards - old format', () => {
     team = result.team;
     user = result.user;
 
-    const connection = await Connection.create({
+    const connection = await createConnectionFixture({
       team: team._id,
       name: 'Default',
       host: config.CLICKHOUSE_HOST,
@@ -170,7 +173,7 @@ describe('External API v2 Dashboards - old format', () => {
       password: config.CLICKHOUSE_PASSWORD,
     });
 
-    traceSource = await Source.create({
+    traceSource = await createSourceFixture({
       kind: SourceKind.Trace,
       team: team._id,
       from: {
@@ -182,7 +185,7 @@ describe('External API v2 Dashboards - old format', () => {
       name: 'Traces',
     });
 
-    metricSource = await Source.create({
+    metricSource = await createSourceFixture({
       kind: SourceKind.Metric,
       team: team._id,
       from: {
@@ -1928,7 +1931,7 @@ describe('External API v2 Dashboards - new format', () => {
     team = result.team;
     user = result.user;
 
-    connection = await Connection.create({
+    connection = await createConnectionFixture({
       team: team._id,
       name: 'Default',
       host: config.CLICKHOUSE_HOST,
@@ -1936,7 +1939,7 @@ describe('External API v2 Dashboards - new format', () => {
       password: config.CLICKHOUSE_PASSWORD,
     });
 
-    traceSource = await Source.create({
+    traceSource = await createSourceFixture({
       kind: SourceKind.Trace,
       team: team._id,
       from: {
@@ -1948,7 +1951,7 @@ describe('External API v2 Dashboards - new format', () => {
       name: 'Traces',
     });
 
-    metricSource = await Source.create({
+    metricSource = await createSourceFixture({
       kind: SourceKind.Metric,
       team: team._id,
       from: {
@@ -1965,7 +1968,7 @@ describe('External API v2 Dashboards - new format', () => {
       name: 'Metrics',
     });
 
-    promqlSource = await Source.create({
+    promqlSource = await createSourceFixture({
       kind: SourceKind.Promql,
       team: team._id,
       from: {
@@ -3016,7 +3019,7 @@ describe('External API v2 Dashboards - new format', () => {
     });
 
     it('round-trips a series-mode heatmap tile on a Log source', async () => {
-      const logSource = await Source.create({
+      const logSource = createSourceFixture({
         kind: SourceKind.Log,
         team: team._id,
         from: { databaseName: DEFAULT_DATABASE, tableName: 'otel_logs' },
@@ -3116,7 +3119,7 @@ describe('External API v2 Dashboards - new format', () => {
     });
 
     it('rejects a series-mode heatmap tile on a Session source', async () => {
-      const sessionSource = await Source.create({
+      const sessionSource = createSourceFixture({
         kind: SourceKind.Session,
         team: team._id,
         from: { databaseName: DEFAULT_DATABASE, tableName: 'rrweb_events' },
@@ -3154,7 +3157,7 @@ describe('External API v2 Dashboards - new format', () => {
     });
 
     it('re-checks the source when an existing heatmap changes mode', async () => {
-      const logSource = await Source.create({
+      const logSource = createSourceFixture({
         kind: SourceKind.Log,
         team: team._id,
         from: { databaseName: DEFAULT_DATABASE, tableName: 'otel_logs' },
@@ -3731,7 +3734,7 @@ describe('External API v2 Dashboards - new format', () => {
     });
 
     it('should return 400 when connection ID does not belong to the team', async () => {
-      const otherTeamConnection = await Connection.create({
+      const otherTeamConnection = await createConnectionFixture({
         team: new ObjectId(),
         name: 'Other Team Connection',
         host: config.CLICKHOUSE_HOST,
@@ -3768,7 +3771,7 @@ describe('External API v2 Dashboards - new format', () => {
     });
 
     it('should return 400 when source connection does not match tile connection', async () => {
-      const otherConnection = await Connection.create({
+      const otherConnection = await createConnectionFixture({
         team: team._id,
         name: 'Other Connection',
         host: config.CLICKHOUSE_HOST,
@@ -5374,7 +5377,7 @@ describe('External API v2 Dashboards - new format', () => {
 
     it('should return 400 when connection ID does not belong to the team', async () => {
       const dashboard = await createTestDashboard();
-      const otherTeamConnection = await Connection.create({
+      const otherTeamConnection = await createConnectionFixture({
         team: new ObjectId(),
         name: 'Other Team Connection',
         host: config.CLICKHOUSE_HOST,
@@ -5413,7 +5416,7 @@ describe('External API v2 Dashboards - new format', () => {
 
     it('should return 400 when source connection does not match tile connection', async () => {
       const dashboard = await createTestDashboard();
-      const otherConnection = await Connection.create({
+      const otherConnection = await createConnectionFixture({
         team: team._id,
         name: 'Other Connection',
         host: config.CLICKHOUSE_HOST,
@@ -5832,10 +5835,7 @@ describe('External API v2 Dashboards - new format', () => {
       // schema diffs. The behaviour we care about is that subsequent
       // PUTs on the dashboard don't wedge on the now-incompatible
       // source as long as the heatmap tile itself was not changed.
-      await Source.collection.updateOne(
-        { _id: traceSource._id },
-        { $set: { kind: SourceKind.Log } },
-      );
+      setSourceKindFixture(traceSource._id, SourceKind.Log);
 
       // PUT the dashboard back with the heatmap tile unchanged but a
       // different non-heatmap tile edit. Should still succeed.
@@ -7230,10 +7230,7 @@ describe('External API v2 Dashboards - new format', () => {
     describe('when the source kind changes after the tile is saved', () => {
       const createAndRetypeSource = async () => {
         const create = await postTile().expect(200);
-        await Source.updateOne(
-          { _id: promqlSource._id },
-          { $set: { kind: SourceKind.Log } },
-        );
+        setSourceKindFixture(promqlSource._id, SourceKind.Log);
         return create.body.data;
       };
 
@@ -7499,7 +7496,7 @@ describe('External API v2 Dashboards - new format', () => {
     });
 
     it('rejects formulas on a formula-incapable source kind (session)', async () => {
-      const sessionSource = await Source.create({
+      const sessionSource = await createSourceFixture({
         kind: SourceKind.Session,
         team: team._id,
         from: {
@@ -7540,10 +7537,7 @@ describe('External API v2 Dashboards - new format', () => {
       // `kind` is the Mongoose discriminator key, which updateOne silently
       // strips from $set — write through the raw collection instead, the
       // same way a source-replace API call would leave the doc.
-      await Source.collection.updateOne(
-        { _id: metricSource._id },
-        { $set: { kind: SourceKind.Session } },
-      );
+      setSourceKindFixture(metricSource._id, SourceKind.Session);
 
       // Unrelated edit (rename) resubmitting the unchanged tile: accepted.
       await authRequest('put', `${BASE_URL}/${dashboardId}`)
