@@ -7,9 +7,9 @@ import {
   seedTimeSeriesTagsTable,
 } from '@/fixtures';
 import { callTool, getFirstText } from '@/mcp/__tests__/mcpTestUtils';
-import Dashboard from '@/models/dashboard';
 import {
   createConnectionFixture,
+  createDashboardFixture,
   createSourceFixture,
 } from '@/test/sqliteMetadata';
 
@@ -85,7 +85,7 @@ describe('MCP query_tile - PromQL tiles', () => {
     config: Record<string, unknown>,
     filters: Record<string, unknown>[] = [],
   ) =>
-    new Dashboard({
+    createDashboardFixture({
       name: 'PromQL',
       tiles: [
         {
@@ -106,7 +106,7 @@ describe('MCP query_tile - PromQL tiles', () => {
       ],
       filters,
       team: ctx.team._id,
-    }).save();
+    });
 
   const queryTile = (dashboardId: string, args: Record<string, unknown> = {}) =>
     callTool(ctx.client!, 'clickstack_query_tile', {

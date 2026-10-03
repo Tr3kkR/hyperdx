@@ -1,8 +1,10 @@
 import { createOrgApiKey } from '@/controllers/orgApiKey';
 import * as userController from '@/controllers/user';
 import * as users from '@/db/repos/users';
-import { getLoggedInAgent, getServer } from '@/fixtures';
-import Dashboard from '@/models/dashboard';
+import { getLoggedInAgent, getServer, randomMongoId } from '@/fixtures';
+import {
+  createDashboardFixture,
+} from '@/test/sqliteMetadata';
 
 describe('external api v2', () => {
   const server = getServer();
@@ -66,10 +68,10 @@ describe('external api v2', () => {
 
     it('lists only its own team data', async () => {
       const { agent, team, key } = await setup();
-      await Dashboard.create({ name: 'mine', team: team._id, tiles: [] });
-      await Dashboard.create({
+      createDashboardFixture({ name: 'mine', team: team._id, tiles: [] });
+      createDashboardFixture({
         name: 'other',
-        team: new Dashboard()._id,
+        team: randomMongoId(),
         tiles: [],
       });
       const resp = await agent

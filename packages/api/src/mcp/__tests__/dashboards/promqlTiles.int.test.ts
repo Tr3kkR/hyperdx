@@ -1,12 +1,14 @@
 import { DisplayType, SourceKind } from '@hyperdx/common-utils/dist/types';
 
 import { callTool, getFirstText } from '@/mcp/__tests__/mcpTestUtils';
-import Dashboard from '@/models/dashboard';
 import {
   createSourceFixture,
+  findDashboardFixture,
+  createDashboardFixture,
 } from '@/test/sqliteMetadata';
 
 import { setupDashboardTests } from './setup';
+import * as dashboardsRepo from '@/db/repos/dashboards';
 
 describe('MCP Dashboard Tools - PromQL tiles and label filters', () => {
   const ctx = setupDashboardTests();
@@ -65,13 +67,13 @@ describe('MCP Dashboard Tools - PromQL tiles and label filters', () => {
     isVariableEnabled: true as const,
   });
 
-  const createStoredDashboard = () =>
-    new Dashboard({
+  const createStoredDashboard = async () =>
+    createDashboardFixture({
       name: 'PromQL dashboard',
       tiles: [storedPromqlTile(), storedMarkdownTile],
       filters: [storedLabelFilter()],
       team: ctx.team._id,
-    }).save();
+    });
 
   const parseOutput = (result: Awaited<ReturnType<typeof callTool>>) =>
     JSON.parse(getFirstText(result));
@@ -186,7 +188,7 @@ describe('MCP Dashboard Tools - PromQL tiles and label filters', () => {
       });
       expect(created.isError).toBeFalsy();
       const { id } = parseOutput(created);
-      const storedBefore = (await Dashboard.findById(id).lean())?.tiles;
+      const storedBefore = findDashboardFixture(id)?.tiles;
 
       const read = await callTool(ctx.client!, 'clickstack_get_dashboard', {
         id,
@@ -205,7 +207,7 @@ describe('MCP Dashboard Tools - PromQL tiles and label filters', () => {
         tiles: readTiles,
       });
       expect(saved.isError).toBeFalsy();
-      const storedAfter = (await Dashboard.findById(id).lean())?.tiles;
+      const storedAfter = findDashboardFixture(id)?.tiles;
       expect(storedAfter).toEqual(storedBefore);
     });
 
@@ -281,7 +283,7 @@ describe('MCP Dashboard Tools - PromQL tiles and label filters', () => {
       });
 
       expect(result.isError).toBeFalsy();
-      const stored = await Dashboard.findById(dashboard._id).lean();
+      const stored = findDashboardFixture(dashboard._id);
       expect(stored?.tiles.map(t => t.id)).toEqual(['markdown-tile']);
       expect(stored?.filters).toEqual([]);
     });
@@ -303,7 +305,7 @@ describe('MCP Dashboard Tools - PromQL tiles and label filters', () => {
       });
 
       expect(result.isError).toBeFalsy();
-      const stored = await Dashboard.findById(dashboard._id).lean();
+      const stored = findDashboardFixture(dashboard._id);
       expect(stored?.tiles[0].config).toMatchObject({
         configType: 'promql',
         displayType: DisplayType.Number,
@@ -385,7 +387,7 @@ describe('MCP Dashboard Tools - PromQL tiles and label filters', () => {
       });
 
       expect(result.isError).toBeFalsy();
-      const stored = await Dashboard.findById(dashboard._id).lean();
+      const stored = findDashboardFixture(dashboard._id);
       expect(stored?.tiles.map(t => t.id)).toEqual([
         'markdown-tile',
         'promql-tile',
@@ -410,7 +412,7 @@ describe('MCP Dashboard Tools - PromQL tiles and label filters', () => {
 
       expect(result.isError).toBe(true);
       expect(getFirstText(result)).toContain('"$Job" is already used');
-      const stored = await Dashboard.findById(dashboard._id).lean();
+      const stored = findDashboardFixture(dashboard._id);
       expect(stored?.filters).toEqual([
         expect.objectContaining(storedLabelFilter()),
       ]);
@@ -434,7 +436,7 @@ describe('MCP Dashboard Tools - PromQL tiles and label filters', () => {
       });
 
       expect(result.isError).toBe(true);
-      expect(await Dashboard.countDocuments({ team: ctx.team._id })).toBe(0);
+      expect(dashboardsRepo.count(String(ctx.team._id))).toBe(0);
     });
 
     it('does not patch a hidden PromQL tile', async () => {
@@ -450,7 +452,7 @@ describe('MCP Dashboard Tools - PromQL tiles and label filters', () => {
 
       expect(result.isError).toBe(true);
       expect(getFirstText(result)).toContain('Tile not found');
-      const stored = await Dashboard.findById(dashboard._id).lean();
+      const stored = findDashboardFixture(dashboard._id);
       expect(stored?.tiles[0].config).toEqual(storedPromqlTile().config);
     });
   });

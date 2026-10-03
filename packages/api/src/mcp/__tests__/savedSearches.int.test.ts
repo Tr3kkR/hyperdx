@@ -9,10 +9,11 @@ import {
   getServer,
 } from '@/fixtures';
 import { McpContext } from '@/mcp/tools/types';
-import { SavedSearch } from '@/models/savedSearch';
 import {
   createConnectionFixture,
+  createSavedSearchFixture,
   createSourceFixture,
+  findSavedSearchFixture,
 } from '@/test/sqliteMetadata';
 
 import { callTool, createTestClient, getFirstText } from './mcpTestUtils';
@@ -75,7 +76,7 @@ describe('MCP Saved Search Tools', () => {
   async function createTestSavedSearch(
     overrides: Record<string, unknown> = {},
   ) {
-    return SavedSearch.create({
+    return createSavedSearchFixture({
       team: team._id,
       name: 'Test Saved Search',
       source: traceSource._id,
@@ -224,7 +225,7 @@ describe('MCP Saved Search Tools', () => {
         expect(output.tags).toEqual(['errors']);
 
         // Verify in database
-        const savedSearch = await SavedSearch.findById(output.id);
+        const savedSearch = await findSavedSearchFixture(output.id);
         expect(savedSearch).not.toBeNull();
         expect(savedSearch?.name).toBe('Error Traces');
       });
@@ -376,7 +377,7 @@ describe('MCP Saved Search Tools', () => {
         expect(output.tags).toEqual(['updated']);
 
         // Verify in database
-        const updated = await SavedSearch.findById(savedSearch._id);
+        const updated = await findSavedSearchFixture(savedSearch._id);
         expect(updated?.name).toBe('Updated Name');
         expect(updated?.where).toBe('StatusCode:Ok');
       });
@@ -395,7 +396,7 @@ describe('MCP Saved Search Tools', () => {
         });
 
         expect(result.isError).toBeFalsy();
-        const updated = await SavedSearch.findById(savedSearch._id);
+        const updated = findSavedSearchFixture(savedSearch._id);
         expect(updated?.whereLanguage).toBe('sql');
       });
 
