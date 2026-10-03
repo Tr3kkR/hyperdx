@@ -1,13 +1,12 @@
 import type { OnboardingTaskId } from '@hyperdx/common-utils/dist/types';
 import { isPersistableUserId as isPersistableUserIdHex } from '@hyperdx/common-utils/dist/types';
 import crypto from 'crypto';
-import mongoose from 'mongoose';
 import { v4 as uuidv4 } from 'uuid';
 
-import { withTransaction } from '@/db';
+import { getDb, withTransaction } from '@/db';
+import { normalizeId } from '@/db/ids';
 import * as users from '@/db/repos/users';
 import type { ObjectId } from '@/models';
-import Alert from '@/models/alert';
 import logger from '@/utils/logger';
 
 export const ORG_API_KEY_PREFIX = 'hdx_org_';
@@ -134,32 +133,27 @@ export async function deleteTeamMember(
   userIdToDelete: string,
   userIdRequestingDelete: string | ObjectId,
 ): Promise<'deleted' | 'not_found' | 'last_member'> {
-  const result = withTransaction(() => {
+  return withTransaction(() => {
     const target = users.findById(userIdToDelete);
     if (
       target == null ||
       target.isVirtual ||
-      target.team !== String(teamId).toLowerCase()
+      target.team !== normalizeId(String(teamId))
     ) {
       return 'not_found' as const;
     }
     if (users.countPeopleInTeam(String(teamId)) <= 1) {
       return 'last_member' as const;
     }
+    // sqlite-port: Mongo updateMany before findOneAndDelete is one transaction.
+    getDb()
+      .prepare('UPDATE alerts SET createdBy=? WHERE createdBy=? AND team=?')
+      .run(
+        normalizeId(String(userIdRequestingDelete)),
+        normalizeId(userIdToDelete),
+        normalizeId(String(teamId)),
+      );
     users.deleteById(userIdToDelete, String(teamId));
     return 'deleted' as const;
   });
-  if (result !== 'deleted') {
-    return result;
-  }
-  // sqlite-port: alerts are still in Mongo, so this runs after the delete commits.
-  await Alert.updateMany(
-    { createdBy: new mongoose.Types.ObjectId(userIdToDelete), team: teamId },
-    {
-      $set: {
-        createdBy: new mongoose.Types.ObjectId(String(userIdRequestingDelete)),
-      },
-    },
-  );
-  return 'deleted';
 }

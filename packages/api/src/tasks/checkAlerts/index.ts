@@ -52,15 +52,14 @@ import {
 } from '@hyperdx/common-utils/dist/types';
 import * as fns from 'date-fns';
 import { isString, pick } from 'lodash';
-import { ObjectId } from 'mongoose';
 import mongoose from 'mongoose';
 import ms from 'ms';
 import { performance } from 'perf_hooks';
 import { serializeError } from 'serialize-error';
 
-import { ALERT_HISTORY_QUERY_CONCURRENCY } from '@/controllers/alertHistory';
+import * as historiesRepo from '@/db/repos/alertHistories';
 import { AlertState, IAlert, IAlertError } from '@/models/alert';
-import AlertHistory, {
+import {
   attributesToGroupValues,
   GroupValue,
   groupValuesToAttributes,
@@ -1904,7 +1903,7 @@ export const processAlert = async (
 export { handleSendGenericWebhook };
 
 export interface AggregatedAlertHistory {
-  _id: ObjectId;
+  _id: string;
   createdAt: Date;
   state: AlertState;
   group?: string;
@@ -1916,10 +1915,8 @@ export interface AggregatedAlertHistory {
  * Fetch the most recent AlertHistory value for each of the given alert IDs.
  * For group-by alerts, returns the latest history for each group within each alert.
  *
- * Uses per-alert queries instead of batched $in to leverage the compound index
- * {alert: 1, group: 1, createdAt: -1} for index-backed sorting. With a single
- * alert value, the index delivers results already sorted by {group, createdAt desc},
- * so the $sort is a no-op and $group + $first can short-circuit per group.
+ * A SQLite window function returns the newest successful evaluation per
+ * (alert, group) in one indexed query.
  *
  * @param alertIds The list of alert IDs to query the latest history for.
  * @param now The current date and time. AlertHistory documents that have a createdAt > now are ignored.
@@ -1930,77 +1927,28 @@ export interface AggregatedAlertHistory {
 export const getPreviousAlertHistories = async (
   alertIds: string[],
   now: Date,
-  sharedQueue?: PQueue,
 ) => {
   const lookbackDate = new Date(now.getTime() - ms('7d'));
-
-  // Concurrency-limited per-alert queries to avoid overwhelming the connection
-  // pool when there are many alerts (e.g., 200+ alert IDs).
-  const queue =
-    sharedQueue ?? new PQueue({ concurrency: ALERT_HISTORY_QUERY_CONCURRENCY });
-
-  const results = await Promise.all(
-    alertIds.map(alertId =>
-      queue.add(async () => {
-        const id = new mongoose.Types.ObjectId(alertId);
-        return AlertHistory.aggregate<AggregatedAlertHistory>([
-          {
-            $match: {
-              alert: id,
-              createdAt: { $lte: now, $gte: lookbackDate },
-              // ERROR rows record failed evaluations; they must not count as
-              // "window evaluated" or the failed window would never be
-              // retried/backfilled.
-              state: { $ne: AlertState.ERROR },
-            },
-          },
-          // With a single alert value, the compound index {alert: 1, group: 1, createdAt: -1}
-          // delivers results already in this sort order — this is an index-backed no-op sort.
-          {
-            $sort: { alert: 1, group: 1, createdAt: -1 },
-          },
-          // Group by {alert, group}, taking the first (latest) document's fields.
-          // Using $first on individual fields instead of $first: '$$ROOT' allows
-          // DocumentDB to avoid fetching full documents when not needed.
-          {
-            $group: {
-              _id: {
-                alert: '$alert',
-                group: '$group',
-              },
-              createdAt: { $first: '$createdAt' },
-              state: { $first: '$state' },
-              fired: { $first: '$fired' },
-              groupValues: { $first: '$groupValues' },
-            },
-          },
-          {
-            $project: {
-              _id: '$_id.alert',
-              createdAt: 1,
-              state: 1,
-              group: '$_id.group',
-              fired: 1,
-              groupValues: 1,
-            },
-          },
-        ]);
-      }),
-    ),
+  const results = historiesRepo.latestPerAlertGroup(
+    alertIds,
+    now,
+    lookbackDate,
   );
-
-  // Create a map with composite keys for grouped alerts (alertId||group) or simple keys for non-grouped alerts
   return new Map<string, AggregatedAlertHistory>(
-    results
-      .flat()
-      .filter((h): h is AggregatedAlertHistory => h !== undefined)
-      .map(history => {
-        const key = computeHistoryMapKey(
-          history._id.toString(),
-          history.group || '',
-        );
-        return [key, history];
-      }),
+    results.map(history => {
+      const key = computeHistoryMapKey(history.alert, history.group || '');
+      return [
+        key,
+        {
+          _id: history.alert,
+          createdAt: history.createdAt,
+          state: history.state,
+          group: history.group,
+          fired: history.fired,
+          groupValues: history.groupValues,
+        },
+      ];
+    }),
   );
 };
 
@@ -2021,7 +1969,6 @@ export const getPreviousAlertHistories = async (
 export const getConsecutiveWindowHistories = async (
   alerts: IAlert[],
   now: Date,
-  sharedQueue?: PQueue,
 ): Promise<Map<string, AggregatedAlertHistory[]>> => {
   const map = new Map<string, AggregatedAlertHistory[]>();
 
@@ -2032,73 +1979,45 @@ export const getConsecutiveWindowHistories = async (
     return map;
   }
 
-  // Concurrency-limited per-alert queries (same approach as getPreviousAlertHistories)
-  const queue =
-    sharedQueue ?? new PQueue({ concurrency: ALERT_HISTORY_QUERY_CONCURRENCY });
-
-  const results = await Promise.all(
-    multiWindowAlerts.map(alert =>
-      queue.add(async () => {
-        const numWindowsToLookBack = alert.numConsecutiveWindows ?? 1;
-        const windowSizeInMins = ms(alert.interval) / 60000;
-        let windowStart: Date;
-        try {
-          windowStart = getAlertWindowStart(alert, now);
-        } catch (e) {
-          // The evaluator lookup runs extension code. A failure must not
-          // reject this batch, which would stop every alert loading this
-          // tick. processAlert repeats the lookup and records the error on
-          // this alert.
-          logger.error(
-            { alertId: alert.id, error: serializeError(e) },
-            'Failed to compute alert window start for history prefetch',
-          );
-          return undefined;
-        }
-        const earliestAllowedTime = new Date(
-          windowStart.getTime() -
-            (numWindowsToLookBack - 1) * windowSizeInMins * 60_000,
+  const rows = historiesRepo.listForAlertWindows(
+    multiWindowAlerts.flatMap(alert => {
+      const numWindowsToLookBack = alert.numConsecutiveWindows ?? 1;
+      let windowStart: Date;
+      try {
+        windowStart = getAlertWindowStart(alert, now);
+      } catch (e) {
+        // The evaluator lookup runs extension code. A failure must not
+        // reject this batch, which would stop every alert loading this
+        // tick. processAlert repeats the lookup and records the error on
+        // this alert.
+        logger.error(
+          { alertId: alert.id, error: serializeError(e) },
+          'Failed to compute alert window start for history prefetch',
         );
-        const id = new mongoose.Types.ObjectId(alert.id);
-        const histories = await AlertHistory.aggregate<AggregatedAlertHistory>([
-          {
-            $match: {
-              alert: id,
-              createdAt: { $gte: earliestAllowedTime, $lt: windowStart },
-              // Failed evaluations (ERROR rows) are not evaluated windows and
-              // must not affect consecutive-window counting.
-              state: { $ne: AlertState.ERROR },
-            },
-          },
-          { $sort: { alert: 1, group: 1, createdAt: -1 } },
-          {
-            $project: {
-              _id: '$alert',
-              createdAt: 1,
-              state: 1,
-              group: 1,
-              fired: 1,
-            },
-          },
-        ]);
-        return { alertId: alert.id, histories };
-      }),
-    ),
-  );
-
-  for (const result of results) {
-    if (!result) {
-      continue;
-    }
-    for (const history of result.histories) {
-      const key = computeHistoryMapKey(result.alertId, history.group || '');
-      const bucket = map.get(key);
-      if (bucket) {
-        bucket.push(history);
-      } else {
-        map.set(key, [history]);
+        return [];
       }
-    }
+      return {
+        alert: alert.id,
+        from: new Date(
+          windowStart.getTime() -
+            (numWindowsToLookBack - 1) * ms(alert.interval),
+        ),
+        to: windowStart,
+      };
+    }),
+  );
+  for (const row of rows) {
+    const key = computeHistoryMapKey(row.alert, row.group || '');
+    const history: AggregatedAlertHistory = {
+      _id: row.alert,
+      createdAt: row.createdAt,
+      state: row.state,
+      group: row.group,
+      fired: row.fired,
+    };
+    const bucket = map.get(key);
+    if (bucket) bucket.push(history);
+    else map.set(key, [history]);
   }
 
   return map;

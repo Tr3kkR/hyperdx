@@ -12,15 +12,18 @@ import {
   RAW_SQL_NUMBER_ALERT_TEMPLATE,
 } from '@/fixtures';
 import { AlertSource, AlertState, AlertThresholdType } from '@/models/alert';
-import Alert from '@/models/alert';
 import {
+  createAlertFixture,
   createConnectionFixture,
   createDashboardFixture,
   createSavedSearchFixture,
   createSourceFixture,
   deleteDashboardFixture,
   deleteSavedSearchFixture,
+  findAlertFixture,
+  setAlertExecutionErrorsFixture,
   upsertWebhookFixture,
+  insertLegacyAlertFixture,
 } from '@/test/sqliteMetadata';
 
 // Constants
@@ -170,7 +173,7 @@ describe('External API Alerts', () => {
 
   // Helper to create a test alert directly in the database (bypasses validation)
   const createTestAlertDirectly = async (overrides = {}) => {
-    return Alert.create({
+    return createAlertFixture({
       team: team._id,
       dashboardId: new ObjectId().toString(),
       tileId: new ObjectId().toString(),
@@ -211,7 +214,7 @@ describe('External API Alerts', () => {
         })
         .expect(200);
 
-      const stored = await Alert.findById(response.body.data.id).lean();
+      const stored = findAlertFixture(response.body.data.id);
       expect(stored?.createdBy).toEqual(doc._id);
     });
   });
@@ -962,7 +965,7 @@ describe('External API Alerts', () => {
       });
 
       it('should treat a legacy alert without a source as saved_search', async () => {
-        await Alert.collection.insertOne({
+        insertLegacyAlertFixture({
           team: team._id,
           displayName: 'Legacy alert',
           threshold: 100,
@@ -1014,7 +1017,7 @@ describe('External API Alerts', () => {
       });
 
       it('should treat a legacy alert without state or tags as OK and untagged', async () => {
-        await Alert.collection.insertOne({
+        insertLegacyAlertFixture({
           team: team._id,
           displayName: 'Legacy alert',
           threshold: 100,
@@ -1228,7 +1231,7 @@ describe('External API Alerts', () => {
       });
 
       // Mongo persists the internal dialect the check-alerts task evaluates.
-      const stored = await Alert.findById(created.body.data.id);
+      const stored = await findAlertFixture(created.body.data.id);
       expect(stored!.chartConfig).toMatchObject({
         displayType: 'line',
         source: source._id.toString(),
@@ -1411,7 +1414,7 @@ describe('External API Alerts', () => {
         asRatio: true,
       });
 
-      const stored = await Alert.findById(created.body.data.id);
+      const stored = await findAlertFixture(created.body.data.id);
       expect(stored!.threshold).toBe(42);
       expect(stored!.chartConfig).toMatchObject({
         groupBy: 'ServiceName',
@@ -1446,7 +1449,7 @@ describe('External API Alerts', () => {
         })
         .expect(200);
 
-      let stored = await Alert.findById(created.body.data.id);
+      let stored = await findAlertFixture(created.body.data.id);
       expect(stored!.chartConfig).toBeNull();
       expect(stored!.dashboard?.toString()).toBe(dashboard._id.toString());
       expect(stored!.tileId).toBe(tileId);
@@ -1460,7 +1463,7 @@ describe('External API Alerts', () => {
         )
         .expect(200);
 
-      stored = await Alert.findById(created.body.data.id);
+      stored = await findAlertFixture(created.body.data.id);
       expect(stored!.chartConfig).toMatchObject({
         source: source._id.toString(),
       });
@@ -1673,7 +1676,7 @@ describe('External API Alerts', () => {
       });
 
       // Stored internally with the internal field names
-      const stored = await Alert.findById(created.body.data.id);
+      const stored = await findAlertFixture(created.body.data.id);
       expect(stored!.chartConfig).toMatchObject({
         configType: 'sql',
         connection: connection._id.toString(),
@@ -1864,7 +1867,7 @@ describe('External API Alerts', () => {
           ),
         )
         .expect(200);
-      const storedBefore = await Alert.findById(created.body.data.id);
+      const storedBefore = await findAlertFixture(created.body.data.id);
 
       const single = await authRequest(
         'get',
@@ -1881,7 +1884,7 @@ describe('External API Alerts', () => {
         single.body.data.chartConfig,
       );
 
-      const storedAfter = await Alert.findById(created.body.data.id);
+      const storedAfter = await findAlertFixture(created.body.data.id);
       expect(storedAfter!.chartConfig).toEqual(storedBefore!.chartConfig);
     });
 
@@ -1902,7 +1905,7 @@ describe('External API Alerts', () => {
         .expect(200);
 
       expect(created.body.data.chartConfig).not.toHaveProperty('unknownField');
-      const stored = await Alert.findById(created.body.data.id);
+      const stored = await findAlertFixture(created.body.data.id);
       expect(stored!.chartConfig).not.toHaveProperty('unknownField');
     });
 
@@ -1984,7 +1987,7 @@ describe('External API Alerts', () => {
       });
 
       // Persisted on the internal shape the evaluator reads.
-      const stored = await Alert.findById(created.body.data.id);
+      const stored = await findAlertFixture(created.body.data.id);
       expect(stored!.chartConfig).toMatchObject({
         name: 'Error Rate Query',
         where: 'ServiceName:api',
@@ -2006,7 +2009,7 @@ describe('External API Alerts', () => {
       await authRequest('put', `${ALERTS_BASE_URL}/${created.body.data.id}`)
         .send(single.body.data)
         .expect(200);
-      const storedAfter = await Alert.findById(created.body.data.id);
+      const storedAfter = await findAlertFixture(created.body.data.id);
       expect(storedAfter!.chartConfig).toEqual(stored!.chartConfig);
     });
 
@@ -2074,7 +2077,7 @@ describe('External API Alerts', () => {
         .expect(400);
 
       // The stored config is untouched by the failed write.
-      const stored = await Alert.findById(alert._id);
+      const stored = await findAlertFixture(alert._id);
       expect(stored!.chartConfig).toMatchObject({
         filters: [{ type: 'sql', condition: "ServiceName = 'api'" }],
       });
@@ -2146,7 +2149,7 @@ describe('External API Alerts', () => {
           .send(single.body.data)
           .expect(400);
 
-        const stored = await Alert.findById(alert._id);
+        const stored = await findAlertFixture(alert._id);
         expect(stored!.chartConfig).toEqual(chartConfig);
       }
     });
@@ -2775,20 +2778,13 @@ describe('External API Alerts', () => {
       const { alert } = await createTestAlert();
 
       const errorTimestamp = new Date('2026-04-17T12:00:00.000Z');
-      await Alert.updateOne(
-        { _id: alert.id },
+      setAlertExecutionErrorsFixture(alert.id, [
         {
-          $set: {
-            executionErrors: [
-              {
-                timestamp: errorTimestamp,
-                type: AlertErrorType.QUERY_ERROR,
-                message: 'ClickHouse returned 500',
-              },
-            ],
-          },
+          timestamp: errorTimestamp,
+          type: AlertErrorType.QUERY_ERROR,
+          message: 'ClickHouse returned 500',
         },
-      );
+      ]);
 
       const res = await authRequest(
         'get',
@@ -2809,20 +2805,13 @@ describe('External API Alerts', () => {
     it('returns recorded execution errors on the list endpoint', async () => {
       const { alert } = await createTestAlert();
 
-      await Alert.updateOne(
-        { _id: alert.id },
+      setAlertExecutionErrorsFixture(alert.id, [
         {
-          $set: {
-            executionErrors: [
-              {
-                timestamp: new Date('2026-04-17T12:00:00.000Z'),
-                type: AlertErrorType.WEBHOOK_ERROR,
-                message: 'webhook delivery failed',
-              },
-            ],
-          },
+          timestamp: new Date('2026-04-17T12:00:00.000Z'),
+          type: AlertErrorType.WEBHOOK_ERROR,
+          message: 'webhook delivery failed',
         },
-      );
+      ]);
 
       const res = await authRequest('get', ALERTS_BASE_URL).expect(200);
       const match = res.body.data.find((a: any) => a.id === alert.id);
