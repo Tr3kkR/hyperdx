@@ -1,8 +1,8 @@
 {
   "api": {
-    "as-any": 88,
+    "as-any": 77,
     "ts-ignore": 0,
-    "eslint-disable": 36,
+    "eslint-disable": 51,
     "@source": 0
   },
   "app": {
