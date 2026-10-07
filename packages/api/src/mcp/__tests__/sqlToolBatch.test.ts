@@ -1,3 +1,4 @@
+import { ObjectId } from 'bson';
 // Unit tests for clickstack_sql batch mode (the `queries` argument). Mocks
 // runConfigTile and getSource so the batch runner can be driven without
 // ClickHouse or Mongo.
@@ -20,7 +21,6 @@ jest.mock('@/controllers/sources', () => ({
 jest.mock('@/controllers/connection', () => ({}));
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import mongoose from 'mongoose';
 
 import { registerSql } from '@/mcp/tools/query/sql';
 import {
@@ -33,9 +33,9 @@ import { mcpUserError } from '@/mcp/utils/errors';
 
 type Handler = Parameters<RegisterToolFn>[2];
 
-const connectionId = new mongoose.Types.ObjectId().toString();
-const otherConnectionId = new mongoose.Types.ObjectId().toString();
-const sourceId = new mongoose.Types.ObjectId().toString();
+const connectionId = new ObjectId().toString();
+const otherConnectionId = new ObjectId().toString();
+const sourceId = new ObjectId().toString();
 
 function buildHandler(): Handler {
   let captured: Handler | undefined;
@@ -209,7 +209,7 @@ describe('clickstack_sql batch mode', () => {
   });
 
   it('inherits top-level connectionId and sourceId unless a query overrides them', async () => {
-    const otherSourceId = new mongoose.Types.ObjectId().toString();
+    const otherSourceId = new ObjectId().toString();
     mockGetSource.mockImplementation((_team, id: string) =>
       Promise.resolve({
         connection: id === otherSourceId ? otherConnectionId : connectionId,

@@ -1,8 +1,8 @@
+import { ObjectId } from 'bson';
 import { AlertErrorType, DisplayType } from '@hyperdx/common-utils/dist/types';
-import { Types } from 'mongoose';
 
 import { AlertState, IAlertError } from '@/models/alert';
-import AlertHistory from '@/models/alertHistory';
+import * as historiesRepo from '@/db/repos/alertHistories';
 import {
   getAlertWindowStart,
   getConsecutiveWindowHistories,
@@ -18,7 +18,7 @@ import {
 import { AlertTaskType } from '@/tasks/checkAlerts/providers';
 
 const makeAlert = (overrides: Record<string, unknown> = {}): any => ({
-  id: new Types.ObjectId().toString(),
+  id: new ObjectId().toString(),
   interval: '5m',
   threshold: 1,
   thresholdType: 'above',
@@ -41,7 +41,7 @@ const makeDetails = (alert: any): any => ({
 });
 
 const makeFiredHistory = (): any => ({
-  _id: new Types.ObjectId(),
+  _id: new ObjectId(),
   createdAt: new Date(),
   state: AlertState.ALERT,
   fired: true,
@@ -316,10 +316,18 @@ describe('alert evaluators', () => {
     });
     const healthy = makeAlert({ numConsecutiveWindows: 2 });
     const broken = makeAlert({ numConsecutiveWindows: 2, threshold: 42 });
-    const aggregate = jest
-      .spyOn(AlertHistory, 'aggregate')
-      .mockResolvedValue([
-        { createdAt: new Date(), state: AlertState.ALERT, group: '' },
+    const listForAlertWindows = jest
+      .spyOn(historiesRepo, 'listForAlertWindows')
+      .mockReturnValue([
+        {
+          _id: new ObjectId().toString(),
+          alert: healthy.id,
+          counts: 1,
+          createdAt: new Date(),
+          state: AlertState.ALERT,
+          lastValues: [],
+          group: '',
+        },
       ]);
 
     try {
@@ -328,11 +336,12 @@ describe('alert evaluators', () => {
         new Date('2025-01-01T00:07:00Z'),
       );
 
-      expect(aggregate).toHaveBeenCalledTimes(1);
+      expect(listForAlertWindows).toHaveBeenCalledTimes(1);
+      expect(listForAlertWindows.mock.calls[0][0]).toHaveLength(1);
       expect(map.has(healthy.id)).toBe(true);
       expect(map.has(broken.id)).toBe(false);
     } finally {
-      aggregate.mockRestore();
+      listForAlertWindows.mockRestore();
     }
   });
 

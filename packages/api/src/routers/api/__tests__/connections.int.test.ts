@@ -1,5 +1,4 @@
-import { ObjectId } from 'mongodb';
-import { Types } from 'mongoose';
+import { ObjectId } from 'bson';
 
 import * as config from '@/config';
 import { clearBackendProbeCache } from '@/controllers/promql';
@@ -130,7 +129,7 @@ describe('connections router', () => {
   });
 
   describe('GET /connections/:id/prometheus-http-api', () => {
-    const createClickHouseConnection = (teamId: Types.ObjectId) =>
+    const createClickHouseConnection = (teamId: ObjectId) =>
       createConnectionFixture({
         team: teamId,
         name: 'CH',

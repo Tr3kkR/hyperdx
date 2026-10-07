@@ -45,13 +45,17 @@ Kibana, for ClickHouse).
 ## Spinning Up ClickStack
 
 The all-in-one image bundles ClickHouse, the ClickStack UI, the OpenTelemetry
-Collector and MongoDB.
+Collector and a local SQLite metadata file. This fork builds it locally:
 
 ```bash
-docker run -p 8080:8080 -p 4317:4317 -p 4318:4318 docker.clickhouse.com/clickhouse/clickstack-all-in-one
+docker buildx bake --load
+docker run -p 8080:8080 -p 4317:4317 -p 4318:4318   -v hyperdx-data:/data hyperdx-all-in-one:sqlite
 ```
 
 Afterwards, you can visit http://localhost:8080 to access the ClickStack UI.
+
+For source builds, local development, and backup instructions, see
+[Build and run](./docs/BUILD-AND-RUN.md).
 
 If you already have an existing ClickHouse instance, want to use a single
 container locally, or are looking for production deployment instructions, you

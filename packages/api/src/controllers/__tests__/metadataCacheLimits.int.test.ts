@@ -8,11 +8,11 @@ import * as config from '@/config';
 import * as aiController from '@/controllers/ai';
 import {
   clearDBCollections,
+  closeDB,
   closeTestFixtureClickHouseClient,
   connectDB,
   executeSqlCommand,
 } from '@/fixtures';
-import { mongooseConnection } from '@/models';
 import * as connectionsRepo from '@/db/repos/connections';
 import * as sourcesRepo from '@/db/repos/sources';
 import * as users from '@/db/repos/users';
@@ -97,7 +97,7 @@ afterAll(async () => {
     await executeSqlCommand(`DROP TABLE IF EXISTS ${table}`);
   await clearDBCollections();
   await closeTestFixtureClickHouseClient();
-  await mongooseConnection.close();
+  await closeDB();
 });
 
 beforeEach(() => {

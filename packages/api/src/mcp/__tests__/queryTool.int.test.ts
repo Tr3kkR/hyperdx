@@ -1,7 +1,7 @@
 import { ClickhouseClient } from '@hyperdx/common-utils/dist/clickhouse/node';
 import { MetricsDataType, SourceKind } from '@hyperdx/common-utils/dist/types';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { ObjectId } from 'mongodb';
+import { ObjectId } from 'bson';
 
 import * as config from '@/config';
 import type { SourceDoc } from '@/db/repos/sources';

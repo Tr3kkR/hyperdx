@@ -1,6 +1,6 @@
 import { AlertErrorType, SourceKind } from '@hyperdx/common-utils/dist/types';
+import { ObjectId } from 'bson';
 import _ from 'lodash';
-import { ObjectId } from 'mongodb';
 import request from 'supertest';
 
 import { createOrgApiKey } from '@/controllers/orgApiKey';

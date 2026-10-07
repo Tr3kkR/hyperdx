@@ -38,7 +38,7 @@ import {
 } from '@/controllers/presetDashboardFilters';
 import { getSources } from '@/controllers/sources';
 import { getNonNullUserWithTeam } from '@/middleware/auth';
-import type { ObjectId } from '@/models';
+import type { ObjectId } from '@/models/ids';
 import { objectIdSchema } from '@/utils/zod';
 
 // create routes that will get and update dashboards

@@ -13,7 +13,7 @@ import {
 } from '@/controllers/user';
 import * as users from '@/db/repos/users';
 import type { UserDoc } from '@/db/repos/users';
-import type { ObjectId } from '@/models';
+import type { ObjectId } from '@/models/ids';
 import { getCounter } from '@/utils/instrumentation';
 import logger from '@/utils/logger';
 

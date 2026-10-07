@@ -1,6 +1,5 @@
+import { ObjectId } from 'bson';
 import _ from 'lodash';
-import { ObjectId } from 'mongodb';
-import mongoose from 'mongoose';
 
 import { listOrgApiKeys } from '@/controllers/orgApiKey';
 import { getDb } from '@/db';
@@ -91,27 +90,27 @@ describe('team router', () => {
     await createAlertFixture({
       team: team.id,
       source: AlertSource.SAVED_SEARCH,
-      savedSearch: new mongoose.Types.ObjectId(),
+      savedSearch: new ObjectId(),
       threshold: 10,
       thresholdType: AlertThresholdType.ABOVE,
       interval: '5m',
       channel: {
         type: 'webhook',
-        webhookId: new mongoose.Types.ObjectId().toString(),
+        webhookId: new ObjectId().toString(),
       },
       tags: ['test2', 'test3'],
     });
 
     await createAlertFixture({
-      team: new mongoose.Types.ObjectId(),
+      team: new ObjectId(),
       source: AlertSource.SAVED_SEARCH,
-      savedSearch: new mongoose.Types.ObjectId(),
+      savedSearch: new ObjectId(),
       threshold: 10,
       thresholdType: AlertThresholdType.ABOVE,
       interval: '5m',
       channel: {
         type: 'webhook',
-        webhookId: new mongoose.Types.ObjectId().toString(),
+        webhookId: new ObjectId().toString(),
       },
       tags: ['other-team'],
     });
@@ -336,27 +335,27 @@ describe('team router', () => {
       createdBy: user1._id,
       team: team.id,
       source: AlertSource.SAVED_SEARCH,
-      savedSearch: new mongoose.Types.ObjectId(),
+      savedSearch: new ObjectId(),
       threshold: 10,
       thresholdType: AlertThresholdType.ABOVE,
       interval: '5m',
       channel: {
         type: 'webhook',
-        webhookId: new mongoose.Types.ObjectId().toString(),
+        webhookId: new ObjectId().toString(),
       },
     });
 
     const alertInAnotherTeam = await createAlertFixture({
       createdBy: user1._id,
-      team: new mongoose.Types.ObjectId(), // Different team ID
+      team: new ObjectId(), // Different team ID
       source: AlertSource.SAVED_SEARCH,
-      savedSearch: new mongoose.Types.ObjectId(),
+      savedSearch: new ObjectId(),
       threshold: 10,
       thresholdType: AlertThresholdType.ABOVE,
       interval: '5m',
       channel: {
         type: 'webhook',
-        webhookId: new mongoose.Types.ObjectId().toString(),
+        webhookId: new ObjectId().toString(),
       },
     });
 
@@ -485,11 +484,11 @@ describe('team router', () => {
       const { agent } = await getLoggedInAgent(server);
       // OSS allows a single team, so plant a key under a different team id.
       const other = users.create({
-        team: new mongoose.Types.ObjectId().toHexString(),
+        team: new ObjectId().toHexString(),
         email: 'sa@service-accounts.hyperdx.invalid',
         name: 'other team',
         isVirtual: true,
-        createdBy: new mongoose.Types.ObjectId().toHexString(),
+        createdBy: new ObjectId().toHexString(),
       });
       const list = await agent.get('/team/api-keys').expect(200);
       expect(list.body.data).toHaveLength(0);

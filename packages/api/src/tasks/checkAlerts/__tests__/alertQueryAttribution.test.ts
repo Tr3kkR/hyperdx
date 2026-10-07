@@ -1,4 +1,4 @@
-import { Types } from 'mongoose';
+import { ObjectId } from 'bson';
 
 import { alertQueryAttribution } from '@/tasks/checkAlerts';
 import { AlertTaskType } from '@/tasks/checkAlerts/providers';
@@ -46,7 +46,7 @@ describe('alertQueryAttribution', () => {
   // virtual, so the source arrives with only `_id`. This used to report no
   // source at all.
   it('falls back to _id when the source has no id virtual', () => {
-    const _id = new Types.ObjectId();
+    const _id = new ObjectId();
     expect(
       alertQueryAttribution(
         details({
@@ -62,7 +62,7 @@ describe('alertQueryAttribution', () => {
   // A bare ObjectId has an `id` of its own, a byte array, which used to
   // satisfy the `??` and then get thrown away as a non-string.
   it('falls back to _id when the source is an unpopulated ref', () => {
-    const _id = new Types.ObjectId();
+    const _id = new ObjectId();
     expect(
       alertQueryAttribution(
         details({

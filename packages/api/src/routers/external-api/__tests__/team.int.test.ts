@@ -1,3 +1,4 @@
+import { ObjectId } from 'bson';
 import request, { SuperAgentTest } from 'supertest';
 
 import { createOrgApiKey, listOrgApiKeys } from '@/controllers/orgApiKey';
@@ -5,7 +6,10 @@ import type { TeamDoc as ITeam } from '@/db/repos/teams';
 import * as users from '@/db/repos/users';
 import type { UserDoc as IUser } from '@/db/repos/users';
 import { getLoggedInAgent, getServer } from '@/fixtures';
-import Alert from '@/models/alert';
+import {
+  createAlertFixture,
+  findAlertFixture,
+} from '@/test/sqliteMetadata';
 
 const TEAM_BASE_URL = '/api/v2/team';
 
@@ -174,7 +178,7 @@ describe('External API v2 Team', () => {
     it('can remove members', async () => {
       const key = await createKey();
       const member = await createMember();
-      const alert = await Alert.create({
+      const alert = createAlertFixture({
         team: team._id,
         threshold: 1,
         interval: '5m',
@@ -189,7 +193,7 @@ describe('External API v2 Team', () => {
         agent.delete(`${TEAM_BASE_URL}/member/${member._id}`),
       ).expect(200);
       expect(users.findById(member._id)).toBeNull();
-      const stored = await Alert.findById(alert._id).lean();
+      const stored = findAlertFixture(alert._id);
       expect(stored?.createdBy?.toString()).toEqual(findAccount()._id);
     });
 
@@ -219,7 +223,7 @@ describe('External API v2 Team', () => {
       const key = await createKey();
       await withKey(
         key,
-        agent.delete(`${TEAM_BASE_URL}/member/${new Alert()._id}`),
+        agent.delete(`${TEAM_BASE_URL}/member/${new ObjectId().toString()}`),
       ).expect(404);
     });
 
@@ -234,7 +238,7 @@ describe('External API v2 Team', () => {
         account._id,
       );
 
-      const alert = await Alert.create({
+      const alert = createAlertFixture({
         team: team._id,
         threshold: 1,
         interval: '5m',
@@ -249,7 +253,7 @@ describe('External API v2 Team', () => {
         `${TEAM_BASE_URL}/member/${account._id}`,
       ).expect(404);
       expect(users.findById(account._id)).not.toBeNull();
-      expect((await Alert.findById(alert._id))?.createdBy?.toString()).toEqual(
+      expect(findAlertFixture(alert._id)?.createdBy?.toString()).toEqual(
         account._id,
       );
     });

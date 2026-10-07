@@ -3,7 +3,7 @@ import {
   WebhookService,
 } from '@hyperdx/common-utils/dist/types';
 import dns from 'dns';
-import { ObjectId } from 'mongodb';
+import { ObjectId } from 'bson';
 
 import { AlertState } from '@/models/alert';
 import {

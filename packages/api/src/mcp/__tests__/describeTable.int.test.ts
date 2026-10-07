@@ -1,6 +1,6 @@
+import { ObjectId } from 'bson';
 import { SourceKind } from '@hyperdx/common-utils/dist/types';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import mongoose from 'mongoose';
 
 import * as config from '@/config';
 import {
@@ -324,7 +324,7 @@ describe('clickstack_describe_table', () => {
 
   it("does not use another team's connection", async () => {
     const otherConnection = createConnectionFixture({
-      team: new mongoose.Types.ObjectId(),
+      team: new ObjectId(),
       name: 'Other',
       host: config.CLICKHOUSE_HOST,
       username: config.CLICKHOUSE_USER,

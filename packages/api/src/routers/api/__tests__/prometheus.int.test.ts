@@ -7,7 +7,7 @@ import {
   type PromqlSourceBackend,
   SourceKind,
 } from '@hyperdx/common-utils/dist/types';
-import { Types } from 'mongoose';
+import { ObjectId } from 'bson';
 
 import * as config from '@/config';
 import {
@@ -93,8 +93,8 @@ describe('prometheus router', () => {
 
   const seedPromqlSource = (
     connection: {
-      _id: Types.ObjectId | string;
-      team: Types.ObjectId | string;
+      _id: ObjectId | string;
+      team: ObjectId | string;
     },
     {
       name = 'PromQL',
@@ -119,7 +119,7 @@ describe('prometheus router', () => {
     });
 
   const seedPrometheusSource = async (
-    teamId: Types.ObjectId,
+    teamId: ObjectId,
     host = 'http://prom.example.com',
   ) => {
     const connection = createConnectionFixture({
@@ -134,7 +134,7 @@ describe('prometheus router', () => {
   };
 
   const seedClickHouseSource = async (
-    teamId: Types.ObjectId,
+    teamId: ObjectId,
     from?: {
       databaseName?: string;
       tableName?: string;
@@ -161,7 +161,7 @@ describe('prometheus router', () => {
       const { agent } = await getLoggedInAgent(server);
       const res = await agent
         .get('/v1/prometheus/query_range')
-        .query({ sourceId: new Types.ObjectId().toString() })
+        .query({ sourceId: new ObjectId().toString() })
         .expect(400);
       expect(res.body).toMatchObject({
         status: 'error',
@@ -189,7 +189,7 @@ describe('prometheus router', () => {
         .get('/v1/prometheus/query_range')
         .query({
           query: 'up',
-          sourceId: new Types.ObjectId().toString(),
+          sourceId: new ObjectId().toString(),
         })
         .expect(404);
       expect(res.body).toMatchObject({
@@ -201,7 +201,7 @@ describe('prometheus router', () => {
     it("returns 404 when the source's connection no longer exists", async () => {
       const { agent, team } = await getLoggedInAgent(server);
       const source = await seedPromqlSource({
-        _id: new Types.ObjectId(),
+        _id: new ObjectId(),
         team: team._id,
       });
 
@@ -1409,7 +1409,7 @@ describe('prometheus router', () => {
       const { agent } = await getLoggedInAgent(server);
       await agent
         .get('/v1/prometheus/query')
-        .query({ sourceId: new Types.ObjectId().toString() })
+        .query({ sourceId: new ObjectId().toString() })
         .expect(400);
     });
 
@@ -1427,7 +1427,7 @@ describe('prometheus router', () => {
         .get('/v1/prometheus/query')
         .query({
           query: 'up',
-          sourceId: new Types.ObjectId().toString(),
+          sourceId: new ObjectId().toString(),
         })
         .expect(404);
     });
@@ -1546,7 +1546,7 @@ describe('prometheus router', () => {
       const { agent } = await getLoggedInAgent(server);
       await agent
         .get('/v1/prometheus/label/__name__/values')
-        .query({ sourceId: new Types.ObjectId().toString() })
+        .query({ sourceId: new ObjectId().toString() })
         .expect(404);
     });
 
@@ -2027,7 +2027,7 @@ describe('prometheus router', () => {
       const { agent } = await getLoggedInAgent(server);
       await agent
         .get('/v1/prometheus/labels')
-        .query({ sourceId: new Types.ObjectId().toString() })
+        .query({ sourceId: new ObjectId().toString() })
         .expect(404);
     });
 
@@ -2448,7 +2448,7 @@ describe('prometheus router', () => {
       const { agent } = await getLoggedInAgent(server);
       const res = await agent
         .get('/v1/prometheus/query_exemplars')
-        .query({ sourceId: new Types.ObjectId().toString() })
+        .query({ sourceId: new ObjectId().toString() })
         .expect(400);
       expect(res.body).toMatchObject({
         status: 'error',
@@ -2475,7 +2475,7 @@ describe('prometheus router', () => {
       const { agent } = await getLoggedInAgent(server);
       // A real, resolvable source — just not this team's. The 404 must come
       // from the team scoping, not from the id simply not existing.
-      const otherTeamSource = await seedPrometheusSource(new Types.ObjectId());
+      const otherTeamSource = await seedPrometheusSource(new ObjectId());
 
       const res = await agent
         .get('/v1/prometheus/query_exemplars')
