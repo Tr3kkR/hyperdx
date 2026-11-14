@@ -1,191 +1,195 @@
-<p align="center">
-  <a href="https://hyperdx.io">
-    <img alt="ClickStack logo" src="./packages/app/public/favicons/clickstack/favicon.svg" width="128">
-  </a>
-</p>
+# HyperDX with SQLite metadata (a fork)
 
-<h1 align="center">ClickStack</h1>
+This repository is a fork of
+[HyperDX](https://github.com/ClickHouse/ClickStack), the open source
+observability platform built on ClickHouse. Upstream is now developed by
+ClickHouse, Inc. as **ClickStack**, and was previously `hyperdxio/hyperdx`.
 
-<p align="center">
-  <a href="https://github.com/ClickHouse/ClickStack/stargazers"><img src="https://badgen.net/github/stars/ClickHouse/ClickStack?label=%E2%98%85" alt="GitHub stars" /></a>
-  <img src="https://badgen.net/github/license/ClickHouse/ClickStack" alt="License" />
-  <a href="https://github.com/ClickHouse/ClickStack/actions/workflows/release.yml"><img src="https://github.com/ClickHouse/ClickStack/actions/workflows/release.yml/badge.svg" alt="Release" /></a>
-  <a href="https://hyperdx.io/discord"><img src="https://img.shields.io/badge/Discord-5865F2?logo=discord&logoColor=white" alt="Join the ClickStack Discord" /></a>
-</p>
+The fork makes one change: **HyperDX's application metadata is stored in a local
+SQLite 3 database instead of MongoDB.** Everything else is upstream's work.
 
-<p align="center">
-  <a href="https://trendshift.io/repositories/2030?utm_source=repository-badge&utm_medium=badge&utm_campaign=badge-repository-2030" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/2030" alt="ClickHouse%2FClickStack | Trendshift" width="250" height="55"/></a>
-</p>
+> **Not an official HyperDX or ClickStack distribution.** Please don't report
+> problems with this fork to the upstream project, which doesn't support it.
+> Report them on this repository's issue tracker instead.
 
-[ClickStack](https://clickhouse.com/use-cases/observability) (formerly HyperDX)
-helps engineers quickly figure out why production is broken by making it easy to
-search & visualize logs and traces on top of any ClickHouse cluster (imagine
-Kibana, for ClickHouse).
+## Whose work is this?
 
-<p align="center">
-  <a href="https://clickhouse.com/docs/use-cases/observability/clickstack/overview">Documentation</a> • <a href="https://hyperdx.io/discord">Chat on Discord</a>  • <a href="https://play.hyperdx.io/search">Live Demo</a>  • <a href="https://github.com/ClickHouse/ClickStack/issues/new">Bug Reports</a> • <a href="./CONTRIBUTING.md">Contributing</a> • <a href="https://clickhouse.com/use-cases/observability">Website</a>
-</p>
+Almost all of the code here was written by the HyperDX/ClickStack authors and
+contributors: the UI, the query engine, search, dashboards, alerting, the MCP
+server, the CLI, the OpenTelemetry collector build, and everything else.
+Upstream has around 2,500 commits. This fork carries about ten on top, and they
+touch roughly 290 of the repository's ~2,300 files.
 
-- 🕵️ Correlate/search logs, metrics, session replays and traces all in one place
-- 📝 Schema agnostic, works on top of your existing ClickHouse schema
-- 🔥 Blazing fast searches & visualizations optimized for ClickHouse
-- 🔍 Intuitive full-text search and property search syntax (ex. `level:err`),
-  SQL optional!
-- 📊 Analyze trends in anomalies with event deltas
-- 🔔 Set up alerts in just a few clicks
-- 📈 Dashboard high cardinality events without a complex query language
-- `{` Native JSON string querying
-- ⚡ Live tail logs and traces to always get the freshest events
-- 🔭 OpenTelemetry supported out of the box
-- ⏱️ Monitor health and performance from HTTP requests to DB queries (APM)
+My part, by Nathan Dornbrook, is the storage layer for application metadata and
+the work needed to make the rest of the codebase use it:
 
-<br/>
-<img alt="Search logs and traces all in one place" src="./.github/images/search_splash.png" title="Search logs and traces all in one place">
+- An embedded SQLite store with versioned migrations
+  (`packages/api/migrations/sqlite/`) and a repository module per table
+  (`packages/api/src/db/`). It uses Node's built-in `node:sqlite` driver in WAL
+  mode.
+- Moving every Mongoose model to SQLite in stages: teams, users and sessions;
+  invites and preferences; connections and sources; dashboards, saved searches
+  and webhooks; alerts and alert history.
+- Removing the MongoDB runtime, test stack and container images, and porting the
+  test suite to SQLite fixtures.
+- Porting upstream features that were built on MongoDB onto the SQLite store
+  when the fork is rebased, for example team-owned API keys and alert-history
+  group values.
+- Bundling fonts so the app builds on networks that can't reach Google Fonts.
 
-## Spinning Up ClickStack
+If something works well in this fork, it most likely comes from upstream. If
+something about metadata storage is broken, it's most likely mine.
 
-The all-in-one image bundles ClickHouse, the ClickStack UI, the OpenTelemetry
-Collector and a local SQLite metadata file. This fork builds it locally:
+## Why a SQLite fork?
+
+Upstream HyperDX keeps telemetry (logs, traces, metrics, session replays) in
+ClickHouse, and keeps application metadata (users, sessions, teams, saved
+searches, dashboards, alerts, webhooks, connection settings) in MongoDB. That
+works well for many deployments. In some places, MongoDB is a problem:
+
+- **Licensing policy.** MongoDB's server has been licensed under the SSPL
+  since 2018. The Open Source Initiative doesn't recognize the SSPL as an open
+  source license, and some organizations don't allow it.
+- **Hardware.** MongoDB 5.0 and later need a CPU with AVX on x86-64, which rules
+  out some older servers, small VMs and emulated environments.
+- **Operational weight.** A second stateful server has to be run, patched,
+  secured, monitored and backed up, even when it holds only a few megabytes of
+  configuration.
+- **Restricted networks.** Air-gapped and locked-down environments make every
+  extra image and dependency harder to get approved and kept up to date.
+
+SQLite avoids all of these. It's public domain, runs inside the API process, and
+needs no server. All of the metadata lives in one file that you back up with
+`sqlite3 hyperdx.db ".backup backup.db"`.
+
+The trade-off: SQLite allows one writer at a time, and the file must be on local
+disk. The API, the alert task and the dashboard provisioner must share that
+disk. This fork targets single-host deployments. It is not designed for running
+many API replicas across machines; use upstream for that.
+
+This fork starts from an empty database. There is no tool that migrates an
+existing MongoDB deployment's data into SQLite.
+
+## Why not keep the metadata in ClickHouse?
+
+ClickHouse is already running, so it's tempting to store the metadata there too.
+That's the wrong tool for the job, and the reasons apply to OLAP systems in
+general, not just ClickHouse. If you are designing a system like this, the
+distinction is worth understanding.
+
+**OLAP and OLTP databases optimize for opposite workloads.** An analytical
+(OLAP) database such as ClickHouse, Druid, Pinot, BigQuery or Snowflake is built
+to scan billions of rows across a few columns and aggregate them, while taking
+in data in large append-only batches. A transactional (OLTP) database such as
+SQLite, PostgreSQL or MySQL is built for many small reads and writes of
+individual rows, each of which has to be correct the moment it commits.
+Application metadata is a textbook OLTP workload: thousands of rows, read and
+updated one at a time, where every write must be correct.
+
+Concretely, metadata needs things that OLAP engines don't provide, or provide
+only partially:
+
+1. **Transactions across rows.** Removing a team member means checking they
+   aren't the last person on the team, reassigning their alerts and deleting
+   their account, all at once or not at all. ClickHouse's multi-statement
+   transactions are experimental. Without them, a crash or a concurrent request
+   can leave the data half-changed. In this fork, that whole operation is a
+   single SQLite transaction.
+
+2. **Uniqueness constraints.** Two users must not share an email address, and
+   two webhooks in a team must not share a name. In ClickHouse the table's
+   primary key only orders the data on disk; it doesn't make rows unique, and
+   nothing rejects a duplicate insert. Most cloud warehouses accept `UNIQUE` or
+   `PRIMARY KEY` declarations but don't enforce them. Checking in application
+   code first is a race: two concurrent requests can both see "no duplicate" and
+   both insert.
+
+3. **Cheap, immediately visible updates and deletes.** Renaming a dashboard is
+   an in-place update in an OLTP database. ClickHouse stores data in immutable
+   parts. A classic `ALTER TABLE ... UPDATE` is a "mutation" that rewrites whole
+   parts in the background. The newer lightweight deletes and updates are
+   cheaper, but are still meant for occasional corrections, not constant
+   row-by-row editing. The common workaround, `ReplacingMergeTree`, keeps every
+   version of a row and removes duplicates only during background merges, at no
+   guaranteed time. Every read then needs `FINAL` or a deduplicating query to
+   avoid stale or duplicate rows.
+
+4. **Read-your-writes consistency.** When a user logs in, the next request has
+   to find their session. With async inserts, or on a replicated cluster where
+   replicas catch up asynchronously, a write isn't guaranteed to be visible on
+   the next read. Analytics tolerates a few seconds of lag; a login doesn't.
+
+5. **Efficient point lookups and small writes.** ClickHouse's primary index is
+   sparse, one entry per granule of 8,192 rows by default, so fetching one user
+   by id reads at least a whole granule. Each insert also creates a new data
+   part. Many tiny inserts, which is exactly what metadata produces, run into
+   the "too many parts" error and add merge load. A B-tree index in an OLTP
+   database answers "row with id X" in a few page reads and handles one-row
+   writes easily.
+
+6. **Integrity and lifecycle.** Metadata references other metadata: alerts point
+   at dashboards, dashboards at sources, sources at connections. OLTP databases
+   can enforce those links and manage them inside transactions. Telemetry, by
+   contrast, is usually given a TTL and dropped after days or weeks, and
+   telemetry clusters are routinely resized, rebuilt or wiped. Metadata should
+   outlive all of that, and should be backed up on a different schedule.
+
+There's also a reason specific to HyperDX. It's schema-agnostic and connects to
+ClickHouse clusters you already run, sometimes with read-only credentials, and
+sometimes several clusters at once. Which clusters to connect to, and with which
+credentials, is itself metadata. It can't depend on a cluster that the metadata
+is needed to find.
+
+The general rule: **put each kind of data in the engine designed for its access
+pattern.** Telemetry goes in ClickHouse, where columnar storage, compression and
+vectorized scans make it fast and cheap. Metadata goes in a transactional
+database, where constraints and transactions keep it correct. Upstream uses
+MongoDB for that role; this fork uses SQLite.
+
+## Features (from upstream)
+
+HyperDX helps engineers find out why production is broken by searching and
+visualizing logs, metrics, traces and session replays on top of any ClickHouse
+cluster.
+
+- Correlate and search logs, metrics, session replays and traces in one place
+- Schema agnostic: works on top of your existing ClickHouse schema
+- Full-text and property search syntax (for example `level:err`), with SQL
+  optional
+- Dashboards, event deltas and alerts
+- Live tail of logs and traces
+- OpenTelemetry supported out of the box
+- An MCP server, an external REST API, and a terminal CLI and TUI (`hdx`)
+
+Upstream documentation:
+[clickhouse.com/docs/use-cases/observability/clickstack](https://clickhouse.com/docs/use-cases/observability/clickstack/overview).
+Instrumentation and SDK guidance there applies unchanged, because the fork
+doesn't change how telemetry is ingested or queried.
+
+## Running the fork
+
+Upstream's published images bundle MongoDB, so build this fork's images locally:
 
 ```bash
 docker buildx bake --load
-docker run -p 8080:8080 -p 4317:4317 -p 4318:4318   -v hyperdx-data:/data hyperdx-all-in-one:sqlite
+docker run -p 8080:8080 -p 4317:4317 -p 4318:4318 \
+  -v hyperdx-data:/data hyperdx-all-in-one:sqlite
 ```
 
-Afterwards, you can visit http://localhost:8080 to access the ClickStack UI.
+Then open http://localhost:8080 and register. The SQLite database lives at
+`/data/hyperdx.db` on the `hyperdx-data` volume. Point your OpenTelemetry SDKs
+at the collector on `http://localhost:4318`.
 
-For source builds, local development, and backup instructions, see
-[Build and run](./docs/BUILD-AND-RUN.md).
+For source builds, running without Docker, backups and restricted networks, see
+[Build and run](./docs/BUILD-AND-RUN.md). For working on the code, see
+[CONTRIBUTING.md](./CONTRIBUTING.md) and [AGENTS.md](./AGENTS.md).
 
-If you already have an existing ClickHouse instance, want to use a single
-container locally, or are looking for production deployment instructions, you
-can view the different deployment options in our
-[deployment docs](https://clickhouse.com/docs/use-cases/observability/clickstack/deployment).
+## Usage data
 
-> If your server is behind a firewall, you'll need to open/forward port 8080,
-> 8000 and 4318 on your firewall for the UI, API and OTel collector
-> respectively.
-
-> We recommend at least 4GB of RAM and 2 cores for testing.
-
-### Hosted ClickHouse Cloud
-
-You can also deploy ClickStack with ClickHouse Cloud, you can
-[sign up for free](https://console.clickhouse.cloud/signUp) and get started in
-just minutes.
-
-## Instrumenting Your App
-
-To get logs, metrics, traces, session replay, etc into ClickStack, you'll need
-to instrument your app to collect and send telemetry data over to your
-ClickStack instance.
-
-We provide a set of SDKs and integration options to make it easier to get
-started with ClickStack, such as
-[Browser](https://clickhouse.com/docs/use-cases/observability/clickstack/sdks/browser),
-[Node.js](https://clickhouse.com/docs/use-cases/observability/clickstack/sdks/nodejs),
-and
-[Python](https://clickhouse.com/docs/use-cases/observability/clickstack/sdks/python)
-
-You can find the full list in
-[our docs](https://clickhouse.com/docs/use-cases/observability/clickstack).
-
-**OpenTelemetry**
-
-Additionally, ClickStack is compatible with
-[OpenTelemetry](https://opentelemetry.io/), a vendor-neutral standard for
-instrumenting your application backed by CNCF. Supported languages/platforms
-include:
-
-- Kubernetes
-- Javascript
-- Python
-- Java
-- Go
-- Ruby
-- PHP
-- .NET
-- Elixir
-- Rust
-
-(Full list [here](https://opentelemetry.io/docs/instrumentation/))
-
-Once ClickStack is running, you can point your OpenTelemetry SDK to the
-OpenTelemetry collector spun up at `http://localhost:4318`.
-
-## ClickStack CLI
-
-Prefer the terminal? [`@hyperdx/cli`](./packages/cli) provides an interactive
-TUI and CLI (`hdx`) for working with your ClickStack data without leaving the
-shell:
-
-```bash
-npm install -g @hyperdx/cli
-hdx auth login
-hdx tui
-```
-
-- 🖥️ Interactive TUI — search, live tail, and trace waterfalls with vim-style
-  keybindings
-- 📊 Render dashboard tiles and ad-hoc charts as ANSI output in the terminal
-- 🤖 Agent-friendly: raw SQL queries, NDJSON output, and Drain log pattern
-  mining for scripts and AI agents
-
-See the [CLI README](./packages/cli#readme) for the full command reference.
-
-## Contributing
-
-We welcome all contributions! There's many ways to contribute to the project,
-including but not limited to:
-
-- Opening a PR ([Contribution Guide](./CONTRIBUTING.md))
-- [Submitting feature requests or bugs](https://github.com/ClickHouse/ClickStack/issues/new)
-- Improving our product or contribution documentation
-- Voting on [open issues](https://github.com/ClickHouse/ClickStack/issues) or
-  contributing use cases to a feature request
-
-**Pull requests.** Issues, bug reports and discussion stay open to everyone. For
-code we now use [Vouch](https://github.com/mitchellh/vouch): a maintainer has to
-vouch for you before your first pull request gets reviewed. AI tools make it
-cheap to open a plausible-looking PR with no understanding behind it, and
-reviewing those crowds out the contributions we want to spend time on. There's
-nothing to request up front: open your first PR and a maintainer vouches for you
-on it. See [Getting vouched](./CONTRIBUTING.md#getting-vouched).
-
-## Motivation
-
-Our mission is to help engineers ship reliable software. To enable that, we
-believe every engineer needs to be able to easily leverage production telemetry
-to quickly solve burning production issues.
-
-However, in our experience, the existing tools we've used tend to fall short in
-a few ways:
-
-1. They're expensive, and the pricing has failed to scale with TBs of telemetry
-   becoming the norm, leading to teams aggressively cutting the amount of data
-   they can collect.
-2. They're hard to use, requiring full-time SREs to set up, and domain experts
-   to use confidently.
-3. They requiring hopping from tool to tool (logs, session replay, APM,
-   exceptions, etc.) to stitch together the clues yourself.
-
-We hope you give ClickStack a try and let us know how we're doing!
-
-## Contact
-
-- [Open an Issue](https://github.com/ClickHouse/ClickStack/issues/new)
-- [Discord](https://discord.gg/FErRRKU78j)
-- [Email](mailto:support@hyperdx.io)
-
-## ClickStack Usage Data
-
-ClickStack collects anonymized usage data for open source deployments. This data
-supports our mission for observability to be available to any team and helps
-support our open source product run in a variety of different environments.
-While we hope you will continue to support our mission in this way, you may opt
-out of usage data collection by setting the `USAGE_STATS_ENABLED` environment
-variable to `false`. Thank you for supporting the development of ClickStack!
+Like upstream, the API sends anonymized usage statistics to HyperDX unless you
+set `USAGE_STATS_ENABLED=false`.
 
 ## License
 
-[MIT](/LICENSE)
+[MIT](./LICENSE), the same as upstream. Copyright for upstream code remains with
+its authors.
