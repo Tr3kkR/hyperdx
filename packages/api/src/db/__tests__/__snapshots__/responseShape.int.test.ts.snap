@@ -8,6 +8,7 @@ exports[`Phase 1 routes retain their response bodies 1`] = `
       "accessKey": "<uuid>",
       "createdAt": "<date>",
       "email": "fake@deploysentinel.com",
+      "isVirtual": false,
       "name": "fake@deploysentinel.com",
       "onboardingData": {
         "completedTasks": [],

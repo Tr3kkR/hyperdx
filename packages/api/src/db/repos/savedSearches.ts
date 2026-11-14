@@ -130,9 +130,12 @@ export function update(
   userId?: string,
 ): SavedSearchDoc | null {
   return withTransaction(() => {
-    if (!findById(id, team)) return null;
-    // sqlite-port: findOneAndUpdate replaced the editable search fields while
-    // retaining id, team, createdBy, and createdAt.
+    const existing = findById(id, team);
+    if (!existing) return null;
+    // sqlite-port: Mongoose drops undefined keys from findOneAndUpdate's $set,
+    // so an omitted field keeps its stored value rather than being cleared.
+    const keep = <K extends keyof SavedSearchInput>(key: K) =>
+      input[key] === undefined ? existing[key] : input[key];
     return fromRow(
       getDb()
         .prepare(
@@ -141,14 +144,14 @@ export function update(
       WHERE id=? AND team=? RETURNING *`,
         )
         .get(
-          input.name ?? null,
-          input.select ?? null,
-          input.where ?? null,
-          input.whereLanguage ?? null,
-          input.orderBy ?? null,
-          normalizeId(input.source),
-          JSON.stringify(input.tags ?? []),
-          JSON.stringify(input.filters ?? []),
+          keep('name') ?? null,
+          keep('select') ?? null,
+          keep('where') ?? null,
+          keep('whereLanguage') ?? null,
+          keep('orderBy') ?? null,
+          normalizeId(keep('source')),
+          JSON.stringify(keep('tags') ?? []),
+          JSON.stringify(keep('filters') ?? []),
           userId ? normalizeId(userId) : null,
           Date.now(),
           normalizeId(id),
