@@ -2,8 +2,8 @@ import {
   DEFAULT_INCIDENT_IO_WEBHOOK_BODY,
   WebhookService,
 } from '@hyperdx/common-utils/dist/types';
-import dns from 'dns';
 import { ObjectId } from 'bson';
+import dns from 'dns';
 
 import { AlertState } from '@/models/alert';
 import {

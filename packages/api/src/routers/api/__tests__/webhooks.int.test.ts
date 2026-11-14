@@ -777,9 +777,7 @@ describe('webhooks router', () => {
         .expect(400);
 
       expect(response.body.message).toContain('Invalid webhook body template');
-      expect(findWebhookFixture(webhook._id)?.body).toBe(
-        CONDITIONAL_BODY,
-      );
+      expect(findWebhookFixture(webhook._id)?.body).toBe(CONDITIONAL_BODY);
     });
 
     it('PUT /:id - accepts a body that compiles', async () => {
@@ -794,9 +792,7 @@ describe('webhooks router', () => {
         .send({ ...GENERIC_WEBHOOK, body: CONDITIONAL_BODY })
         .expect(200);
 
-      expect(findWebhookFixture(webhook._id)?.body).toBe(
-        CONDITIONAL_BODY,
-      );
+      expect(findWebhookFixture(webhook._id)?.body).toBe(CONDITIONAL_BODY);
     });
 
     it('POST /test - rejects a broken body without sending', async () => {

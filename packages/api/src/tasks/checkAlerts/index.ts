@@ -974,7 +974,11 @@ export const parseAlertData = (
  * queries. Per evaluation rather than per client, because one client is shared
  * by every alert on a connection.
  */
-const sourceId = (source: AlertDetails['source']): string | undefined => {
+const sourceId = (
+  source: AlertDetails['source'] | string,
+): string | undefined => {
+  // An unpopulated ref is the source's id.
+  if (typeof source === 'string') return source;
   if (typeof source?.id === 'string') return source.id;
   return isPopulatedRef(source) ? source._id.toString() : undefined;
 };

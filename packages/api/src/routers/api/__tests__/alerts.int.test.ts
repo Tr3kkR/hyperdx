@@ -6,6 +6,7 @@ import {
 } from '@hyperdx/common-utils/dist/types';
 import { ObjectId } from 'bson';
 
+import * as alertsRepo from '@/db/repos/alerts';
 import type { WebhookDoc } from '@/db/repos/webhooks';
 import {
   getLoggedInAgent,
@@ -23,7 +24,6 @@ import {
 } from '@/fixtures';
 import { AlertSource, AlertState } from '@/models/alert';
 import { WebhookService } from '@/models/webhook';
-import * as alertsRepo from '@/db/repos/alerts';
 import {
   createAlertFixture,
   createAlertHistoryFixture,

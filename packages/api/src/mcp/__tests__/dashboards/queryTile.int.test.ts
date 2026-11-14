@@ -11,9 +11,7 @@ import {
   seedExponentialHistogramMetric,
 } from '@/fixtures';
 import { callTool, getFirstText } from '@/mcp/__tests__/mcpTestUtils';
-import {
-  createSourceFixture,
-} from '@/test/sqliteMetadata';
+import { createSourceFixture } from '@/test/sqliteMetadata';
 
 import { setupDashboardTests } from './setup';
 

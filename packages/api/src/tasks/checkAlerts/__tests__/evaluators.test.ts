@@ -1,8 +1,8 @@
-import { ObjectId } from 'bson';
 import { AlertErrorType, DisplayType } from '@hyperdx/common-utils/dist/types';
+import { ObjectId } from 'bson';
 
-import { AlertState, IAlertError } from '@/models/alert';
 import * as historiesRepo from '@/db/repos/alertHistories';
+import { AlertState, IAlertError } from '@/models/alert';
 import {
   getAlertWindowStart,
   getConsecutiveWindowHistories,

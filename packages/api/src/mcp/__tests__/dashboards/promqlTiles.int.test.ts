@@ -1,14 +1,14 @@
 import { DisplayType, SourceKind } from '@hyperdx/common-utils/dist/types';
 
+import * as dashboardsRepo from '@/db/repos/dashboards';
 import { callTool, getFirstText } from '@/mcp/__tests__/mcpTestUtils';
 import {
+  createDashboardFixture,
   createSourceFixture,
   findDashboardFixture,
-  createDashboardFixture,
 } from '@/test/sqliteMetadata';
 
 import { setupDashboardTests } from './setup';
-import * as dashboardsRepo from '@/db/repos/dashboards';
 
 describe('MCP Dashboard Tools - PromQL tiles and label filters', () => {
   const ctx = setupDashboardTests();

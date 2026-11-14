@@ -2,9 +2,7 @@ import { createOrgApiKey } from '@/controllers/orgApiKey';
 import * as userController from '@/controllers/user';
 import * as users from '@/db/repos/users';
 import { getLoggedInAgent, getServer, randomMongoId } from '@/fixtures';
-import {
-  createDashboardFixture,
-} from '@/test/sqliteMetadata';
+import { createDashboardFixture } from '@/test/sqliteMetadata';
 
 describe('external api v2', () => {
   const server = getServer();

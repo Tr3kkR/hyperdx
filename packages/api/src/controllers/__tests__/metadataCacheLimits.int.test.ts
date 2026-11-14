@@ -6,6 +6,10 @@ import app from '@/api-app';
 import { ClickhouseClient } from '@/clickhouse';
 import * as config from '@/config';
 import * as aiController from '@/controllers/ai';
+import * as connectionsRepo from '@/db/repos/connections';
+import * as sourcesRepo from '@/db/repos/sources';
+import type { UserDoc } from '@/db/repos/users';
+import * as users from '@/db/repos/users';
 import {
   clearDBCollections,
   closeDB,
@@ -13,10 +17,6 @@ import {
   connectDB,
   executeSqlCommand,
 } from '@/fixtures';
-import * as connectionsRepo from '@/db/repos/connections';
-import * as sourcesRepo from '@/db/repos/sources';
-import * as users from '@/db/repos/users';
-import type { UserDoc } from '@/db/repos/users';
 
 jest.mock('@/config', () => ({
   ...jest.requireActual('@/config'),
@@ -76,7 +76,7 @@ beforeAll(async () => {
     email: 'metadata-cache@example.invalid',
     password: 'Local-fixture-only-7368!',
   };
-  if (!(users.findByEmail(credentials.email))) {
+  if (!users.findByEmail(credentials.email)) {
     await agent
       .post('/register/password')
       .send({ ...credentials, confirmPassword: credentials.password })

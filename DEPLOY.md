@@ -1,9 +1,9 @@
 # ClickStack Deployment Guide
 
-[ClickStack](https://hyperdx.io) helps engineers quickly figure out why production
-is broken by making it easy to search & visualize logs and traces on top of any
-ClickHouse cluster (imagine Kibana, for ClickHouse). You can learn more about
-ClickStack in our [README](/README.md).
+[ClickStack](https://hyperdx.io) helps engineers quickly figure out why
+production is broken by making it easy to search & visualize logs and traces on
+top of any ClickHouse cluster (imagine Kibana, for ClickHouse). You can learn
+more about ClickStack in our [README](/README.md).
 
 ClickStack can be deployed in a few different ways:
 
@@ -94,10 +94,10 @@ replicas from sharing sessions. The old public value is not a production secret.
 
 ## Local Development Mode
 
-ClickStack can also be deployed alongside your existing local development stack to
-help you debug issues locally. This mode will start an OpenTelemetry collector,
-ClickHouse, the ClickStack UI and API, and SQLite in a single container, without any
-authentication or configuration persistence.
+ClickStack can also be deployed alongside your existing local development stack
+to help you debug issues locally. This mode will start an OpenTelemetry
+collector, ClickHouse, the ClickStack UI and API, and SQLite in a single
+container, without any authentication or configuration persistence.
 
 To get started, spin up the local mode container:
 

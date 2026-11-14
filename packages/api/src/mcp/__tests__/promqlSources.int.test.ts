@@ -3,12 +3,12 @@ import { SourceKind } from '@hyperdx/common-utils/dist/types';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 
 import * as config from '@/config';
-import * as sourcesRepo from '@/db/repos/sources';
 import {
   clearBackendProbeCache,
   CLICKHOUSE_PROMETHEUS_API_PREFIX,
   PROMETHEUS_MAX_RESPONSE_BYTES,
 } from '@/controllers/promql';
+import * as sourcesRepo from '@/db/repos/sources';
 import {
   DEFAULT_DATABASE,
   dropTimeSeriesTable,
@@ -413,7 +413,9 @@ describe('MCP PromQL sources', () => {
 
       const stored = findSourceFixture(pinned._id);
       expect(stored?.name).toBe('Renamed');
-      expect(Reflect.get(stored ?? {}, 'promqlBackend')).toBe('clickhouse-http');
+      expect(Reflect.get(stored ?? {}, 'promqlBackend')).toBe(
+        'clickhouse-http',
+      );
     });
 
     it('sets promqlBackend when saving a new PromQL source', async () => {
@@ -444,7 +446,9 @@ describe('MCP PromQL sources', () => {
       });
 
       expect(result.isError).toBe(true);
-      expect(sourcesRepo.list().find(s => s.name === 'Bad PromQL')).toBeUndefined();
+      expect(
+        sourcesRepo.list().find(s => s.name === 'Bad PromQL'),
+      ).toBeUndefined();
     });
   });
 

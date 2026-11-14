@@ -59,10 +59,8 @@ describe('alertQueryAttribution', () => {
     ).toBe(_id.toString());
   });
 
-  // A bare ObjectId has an `id` of its own, a byte array, which used to
-  // satisfy the `??` and then get thrown away as a non-string.
-  it('falls back to _id when the source is an unpopulated ref', () => {
-    const _id = new ObjectId();
+  it('uses the id when the source is an unpopulated ref', () => {
+    const _id = new ObjectId().toString();
     expect(
       alertQueryAttribution(
         details({
@@ -72,7 +70,7 @@ describe('alertQueryAttribution', () => {
           source: _id,
         }),
       ).source,
-    ).toBe(_id.toString());
+    ).toBe(_id);
   });
 
   it('omits the source when the alert has none', () => {

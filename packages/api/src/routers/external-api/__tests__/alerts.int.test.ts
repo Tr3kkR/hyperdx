@@ -21,9 +21,9 @@ import {
   deleteDashboardFixture,
   deleteSavedSearchFixture,
   findAlertFixture,
+  insertLegacyAlertFixture,
   setAlertExecutionErrorsFixture,
   upsertWebhookFixture,
-  insertLegacyAlertFixture,
 } from '@/test/sqliteMetadata';
 
 // Constants

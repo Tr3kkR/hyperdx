@@ -3,13 +3,10 @@ import request, { SuperAgentTest } from 'supertest';
 
 import { createOrgApiKey, listOrgApiKeys } from '@/controllers/orgApiKey';
 import type { TeamDoc as ITeam } from '@/db/repos/teams';
-import * as users from '@/db/repos/users';
 import type { UserDoc as IUser } from '@/db/repos/users';
+import * as users from '@/db/repos/users';
 import { getLoggedInAgent, getServer } from '@/fixtures';
-import {
-  createAlertFixture,
-  findAlertFixture,
-} from '@/test/sqliteMetadata';
+import { createAlertFixture, findAlertFixture } from '@/test/sqliteMetadata';
 
 const TEAM_BASE_URL = '/api/v2/team';
 

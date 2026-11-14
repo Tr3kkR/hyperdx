@@ -4,6 +4,7 @@ import { trace } from '@opentelemetry/api';
 
 import { ClickhouseClient } from '@/clickhouse';
 import { getConnectionById } from '@/controllers/connection';
+import * as sourcesRepo from '@/db/repos/sources';
 import { READ_ONLY_TOOL } from '@/mcp/tools/annotations';
 import {
   clickHouseErrorResult,
@@ -19,7 +20,6 @@ import {
   validateObjectId,
 } from '@/mcp/utils/errors';
 import { MCP_TOOL_TIMEOUT_MS, runWithTimeout } from '@/mcp/utils/timeout';
-import * as sourcesRepo from '@/db/repos/sources';
 import logger from '@/utils/logger';
 import { trimToolResponse } from '@/utils/trimToolResponse';
 

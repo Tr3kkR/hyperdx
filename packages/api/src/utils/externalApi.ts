@@ -16,6 +16,7 @@ import {
 } from '@hyperdx/common-utils/dist/types';
 import { omit } from 'lodash';
 
+import type { DashboardDoc } from '@/db/repos/dashboards';
 import {
   AlertChannel,
   AlertDocument,
@@ -24,7 +25,6 @@ import {
   getAlertChannels,
   IAlert,
 } from '@/models/alert';
-import type { DashboardDoc } from '@/db/repos/dashboards';
 import type { DashboardDocument } from '@/models/dashboard';
 import type { ObjectId } from '@/models/ids';
 import { SeriesTile } from '@/routers/external-api/v2/utils/dashboards';

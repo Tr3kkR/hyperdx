@@ -1,6 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 
 import * as Team from '@/db/repos/teams';
+import * as webhooksRepo from '@/db/repos/webhooks';
 import { getLoggedInAgent, getServer } from '@/fixtures';
 import { McpContext } from '@/mcp/tools/types';
 import { WebhookService } from '@/models/webhook';
@@ -11,7 +12,6 @@ import {
 } from '@/test/sqliteMetadata';
 
 import { callTool, createTestClient, getFirstText } from './mcpTestUtils';
-import * as webhooksRepo from '@/db/repos/webhooks';
 
 describe('MCP Webhook Tools', () => {
   const server = getServer();

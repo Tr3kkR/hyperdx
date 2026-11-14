@@ -1,7 +1,6 @@
 import { MetricsDataType, SourceKind } from '@hyperdx/common-utils/dist/types';
 import { ObjectId } from 'bson';
 
-import { getDb } from '@/db';
 import { DEFAULT_DATABASE } from '@/fixtures';
 import { callTool, getFirstText } from '@/mcp/__tests__/mcpTestUtils';
 import {

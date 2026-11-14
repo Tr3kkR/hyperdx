@@ -6,10 +6,8 @@ jest.mock('@/controllers/team', () => ({
   LOCAL_APP_TEAM: { _id: { toString: () => 'local-team' } },
 }));
 jest.mock('@/migrations', () => ({ runStartupMigrations: jest.fn() }));
-jest.mock('@/models', () => ({
-  connectDB: jest.fn().mockResolvedValue(undefined),
-  connectDBWithRetry: jest.fn().mockResolvedValue(undefined),
-}));
+jest.mock('@/db', () => ({ openDb: jest.fn(), closeDb: jest.fn() }));
+jest.mock('@/db/migrate', () => ({ migrate: jest.fn() }));
 jest.mock('@/opamp/app', () => ({ __esModule: true, default: jest.fn() }));
 jest.mock('@/setupDefaults', () => ({ setupTeamDefaults: jest.fn() }));
 jest.mock('@/utils/tokenEncryption', () => ({

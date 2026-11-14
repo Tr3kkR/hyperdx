@@ -613,9 +613,7 @@ describe('External API v2 Webhooks', () => {
         .send({ ...MOCK_GENERIC_WEBHOOK, body: CONDITIONAL_BODY })
         .expect(200);
 
-      expect(findWebhookFixture(created._id)!.body).toBe(
-        CONDITIONAL_BODY,
-      );
+      expect(findWebhookFixture(created._id)!.body).toBe(CONDITIONAL_BODY);
     });
     it('should reject a private webhook URL without updating it', async () => {
       const created = await createWebhookFixture({
@@ -686,16 +684,12 @@ describe('External API v2 Webhooks', () => {
         .send({ ...base, titleEmoji: false })
         .expect(200);
       expect(set.body.data.titleEmoji).toBe(false);
-      expect(findWebhookFixture(created._id)?.titleEmoji).toBe(
-        false,
-      );
+      expect(findWebhookFixture(created._id)?.titleEmoji).toBe(false);
 
       await authRequest('put', `${WEBHOOKS_BASE_URL}/${created._id}`)
         .send(base)
         .expect(200);
-      expect(
-        findWebhookFixture(created._id)?.titleEmoji,
-      ).toBeUndefined();
+      expect(findWebhookFixture(created._id)?.titleEmoji).toBeUndefined();
     });
 
     it('should preserve omitted queryParams when the destination is unchanged', async () => {

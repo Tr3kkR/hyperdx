@@ -3063,9 +3063,7 @@ describe('External API v2 Dashboards - new format', () => {
       ).expect(200);
       expect(omit(get.body.data.tiles[0], ['id'])).toEqual(seriesHeatmap);
 
-      const dashboardInDb = findDashboardFixture(
-        response.body.data.id,
-      );
+      const dashboardInDb = findDashboardFixture(response.body.data.id);
       expect(dashboardInDb!.tiles[0].config).toMatchObject({
         displayType: DisplayType.Heatmap,
         heatmap: { mode: 'series' },

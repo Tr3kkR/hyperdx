@@ -5,6 +5,7 @@ import { ObjectId } from 'bson';
 
 import * as config from '@/config';
 import type { SourceDoc } from '@/db/repos/sources';
+import * as Team from '@/db/repos/teams';
 import {
   bucketExponentialHistogramObservations,
   bulkInsertLogs,
@@ -22,7 +23,6 @@ import {
 import * as denoise from '@/mcp/tools/query/denoise';
 import * as patternDrilldown from '@/mcp/tools/query/patternDrilldown';
 import { McpContext } from '@/mcp/tools/types';
-import * as Team from '@/db/repos/teams';
 import {
   createConnectionFixture,
   createSourceFixture,

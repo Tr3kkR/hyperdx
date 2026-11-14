@@ -61,6 +61,7 @@ import {
   translateExternalActionsToInternal,
 } from '@/tasks/checkAlerts/template';
 import {
+  clearAlertHistoryGroupValuesFixture,
   createAlertHistoryFixture,
   createConnectionFixture,
   createDashboardFixture,
@@ -72,7 +73,6 @@ import {
   setSourceTableFilterFixture,
   setWebhookTitleEmojiFixture,
   updateAlertFixture,
-  clearAlertHistoryGroupValuesFixture,
 } from '@/test/sqliteMetadata';
 import * as slack from '@/utils/slack';
 

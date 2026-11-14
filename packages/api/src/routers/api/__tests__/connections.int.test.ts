@@ -4,9 +4,7 @@ import * as config from '@/config';
 import { clearBackendProbeCache } from '@/controllers/promql';
 import * as connections from '@/db/repos/connections';
 import { getAgent, getLoggedInAgent, getServer } from '@/fixtures';
-import {
-  createConnectionFixture,
-} from '@/test/sqliteMetadata';
+import { createConnectionFixture } from '@/test/sqliteMetadata';
 
 const mockFetch = jest.mocked(global.fetch);
 
