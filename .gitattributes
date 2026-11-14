@@ -1,1 +1,4 @@
 /.yarn/releases/** binary
+# Shell scripts run inside Linux containers and under MSYS2 bash on Windows,
+# neither of which accepts CRLF, so keep them LF even with core.autocrlf=true.
+*.sh text eol=lf
