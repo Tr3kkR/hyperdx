@@ -5,7 +5,7 @@
 ALTER TABLE teams ADD COLUMN maxExemplars INTEGER;
 ALTER TABLE teams ADD COLUMN filterValuesExactByDefault INTEGER;
 
-ALTER TABLE users ADD COLUMN allowedSurfaces TEXT;
+ALTER TABLE users ADD COLUMN allowedSurfaces TEXT CHECK (allowedSurfaces IS NULL OR json_valid(allowedSurfaces));
 
 ALTER TABLE savedsearches ADD COLUMN defaultTimeRange TEXT;
 

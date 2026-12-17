@@ -43,7 +43,10 @@ function requireOrgKeySurface(surface: OrgApiKeySurface) {
     }
 
     const allowed = user.allowedSurfaces;
-    if (allowed == null || allowed.includes(surface)) {
+    if (
+      allowed == null ||
+      (Array.isArray(allowed) && allowed.includes(surface))
+    ) {
       return next();
     }
 

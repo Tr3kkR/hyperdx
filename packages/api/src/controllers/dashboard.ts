@@ -271,8 +271,8 @@ export async function updateDashboard(
 
   const updatedDashboard = dashboardsRepo.update(dashboardId, String(teamId), {
     ...safeUpdates,
-    tags: updates.tags && uniq(updates.tags),
-    updatedBy: userId?.toString(),
+    ...(updates.tags !== undefined ? { tags: uniq(updates.tags) } : {}),
+    ...(userId != null ? { updatedBy: userId.toString() } : {}),
   });
   if (updatedDashboard == null) {
     throw new Error('Could not update dashboard');

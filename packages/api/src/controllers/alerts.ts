@@ -15,7 +15,7 @@ import { groupBy } from 'lodash';
 import { z } from 'zod/v3';
 
 import { recordOnboardingTaskCompletion } from '@/controllers/user';
-import { normalizeId } from '@/db/ids';
+import { isId, normalizeId } from '@/db/ids';
 import * as alertsRepo from '@/db/repos/alerts';
 import * as connectionsRepo from '@/db/repos/connections';
 import * as dashboardsRepo from '@/db/repos/dashboards';
@@ -437,10 +437,16 @@ export const getDashboardAlertsByTile = async (
   teamId: ObjectId,
   dashboardId: ObjectId | string,
 ) => {
+  const rawDashboardId = String(dashboardId);
+  if (!isId(rawDashboardId)) {
+    return {};
+  }
+  const normalizedDashboardId = normalizeId(rawDashboardId);
   const alerts = alertsRepo
     .list(teamId)
     .filter(
-      a => a.source === AlertSource.TILE && a.dashboard === String(dashboardId),
+      a =>
+        a.source === AlertSource.TILE && a.dashboard === normalizedDashboardId,
     );
   return groupBy(alerts, 'tileId');
 };

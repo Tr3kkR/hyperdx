@@ -376,7 +376,7 @@ async function updateDashboard({
   const setPayload: Partial<DashboardInput> = {
     name,
     tiles: internalTiles,
-    tags: tags && uniq(tags),
+    ...(tags !== undefined ? { tags: uniq(tags) } : {}),
   };
 
   if (filters !== undefined) {

@@ -43,8 +43,7 @@ yarn setup          # Install dependencies
 yarn dev            # Start full stack with worktree-isolated ports
 ```
 
-The project uses **Yarn 4.13.0** workspaces. Docker Compose manages ClickHouse,
-and the OTel Collector. SQLite runs in the API process.
+The project uses **Yarn 4.13.0** workspaces. Docker Compose manages ClickHouse and the OTel Collector. SQLite runs in the API process.
 
 **This repo is multi-agent friendly.** `yarn dev`, `make dev-int`, and
 `make dev-e2e` all use slot-based port isolation so multiple worktrees can run

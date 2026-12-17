@@ -232,7 +232,10 @@ export function update(
   return withTransaction(() => {
     const old = findById(id, team);
     if (!old) return null;
-    const next = { ...old, ...updates };
+    const definedUpdates = Object.fromEntries(
+      Object.entries(updates).filter(([, value]) => value !== undefined),
+    );
+    const next = { ...old, ...definedUpdates };
     // sqlite-port: findOneAndUpdate applied a partial $set while retaining omitted fields.
     return fromRow(
       getDb()

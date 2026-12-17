@@ -180,7 +180,7 @@ Service Descriptions:
 - ClickHouse (ch-server): ClickHouse database, stores all telemetry.
 - SQLite (`SQLITE_PATH`): Stores user/saved search/alert/dashboard data.
 - ClickStack API (api): Node.js API, executes ClickHouse queries on behalf of the
-  frontend and serves the frontend. serves the frontend. Can also run alert
+  frontend and serves the frontend. Can also run alert
   checker.
 - ClickStack UI (app): Next.js frontend, serves the UI.
 

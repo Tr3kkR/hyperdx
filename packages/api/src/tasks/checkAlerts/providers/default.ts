@@ -508,24 +508,31 @@ async function loadAlerts(): Promise<AlertTask[]> {
     ) {
       continue;
     }
-    const windows = historiesRepo.groupedWindows({
-      alert: alert.id,
-      from: latest.createdAt,
-      to: latest.createdAt,
-      limit: 1,
-      excludeErrors: true,
-    });
-    const rows = windows[0]?.rows ?? [];
-    for (const row of rows) {
-      previousAlerts.set(computeHistoryMapKey(alert.id, row.group || ''), {
-        _id: alert.id,
-        createdAt: row.createdAt,
-        state: row.state,
-        group: row.group,
-        fired: row.fired,
-        lastNotifiedAt: row.lastNotifiedAt,
-        groupValues: row.groupValues,
+    try {
+      const windows = historiesRepo.groupedWindows({
+        alert: alert.id,
+        from: latest.createdAt,
+        to: latest.createdAt,
+        limit: 1,
+        excludeErrors: true,
       });
+      const rows = windows[0]?.rows ?? [];
+      for (const row of rows) {
+        previousAlerts.set(computeHistoryMapKey(alert.id, row.group || ''), {
+          _id: alert.id,
+          createdAt: row.createdAt,
+          state: row.state,
+          group: row.group,
+          fired: row.fired,
+          lastNotifiedAt: row.lastNotifiedAt,
+          groupValues: row.groupValues,
+        });
+      }
+    } catch (e) {
+      logger.error(
+        { alertId: alert.id, error: serializeError(e) },
+        'failed to load previous grouped alert history',
+      );
     }
   }
 

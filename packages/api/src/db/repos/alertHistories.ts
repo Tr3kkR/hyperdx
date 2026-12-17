@@ -179,15 +179,25 @@ export function groupedWindows({
     ) as { createdAt: number; ids: string }[];
   if (!groups.length) return [];
   const ids = groups.flatMap(group => JSON.parse(group.ids) as string[]);
-  const rows = getDb()
-    .prepare(
-      `SELECT * FROM alerthistories WHERE id IN (${ids.map(() => '?').join(',')})`,
-    )
-    .all(...ids) as Record<string, unknown>[];
-  const byId = new Map(rows.map(row => [String(row.id), fromRow(row)!]));
+  const byId = new Map<string, HistoryDoc>();
+  const CHUNK_SIZE = 500;
+  for (let i = 0; i < ids.length; i += CHUNK_SIZE) {
+    const chunk = ids.slice(i, i + CHUNK_SIZE);
+    const rows = getDb()
+      .prepare(
+        `SELECT * FROM alerthistories WHERE id IN (${chunk.map(() => '?').join(',')})`,
+      )
+      .all(...chunk) as Record<string, unknown>[];
+    for (const row of rows) {
+      const doc = fromRow(row);
+      if (doc) byId.set(String(row.id), doc);
+    }
+  }
   return groups.map(group => ({
     createdAt: new Date(group.createdAt),
-    rows: (JSON.parse(group.ids) as string[]).map(id => byId.get(id)!),
+    rows: (JSON.parse(group.ids) as string[])
+      .map(id => byId.get(id))
+      .filter((doc): doc is HistoryDoc => doc != null),
   }));
 }
 
