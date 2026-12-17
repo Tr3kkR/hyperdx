@@ -199,7 +199,7 @@ yarn dev
 ```
 
 This will start the Node.js API, Next.js frontend locally and the OpenTelemetry
-collector and ClickHouse server in Docker.
+collector and ClickHouse server in Docker. SQLite runs in the API process.
 
 Each worktree automatically gets unique ports so multiple developers (or agents)
 can run `yarn dev` simultaneously without conflicts. A dev portal at

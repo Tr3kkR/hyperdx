@@ -3,7 +3,7 @@ import {
   SavedSearchSchema,
 } from '@hyperdx/common-utils/dist/types';
 import { groupBy } from 'lodash';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { withTransaction } from '@/db';
 import * as alertsRepo from '@/db/repos/alerts';
@@ -68,9 +68,10 @@ export async function deleteSavedSearch(teamId: string, savedSearchId: string) {
   }
   // sqlite-port: Mongo's no-transaction delete workaround is replaced by a
   // single children-then-parent transaction.
-  withTransaction(() => {
-    alertsRepo.removeBySavedSearch(savedSearchId, teamId);
+  const deletedAlertCount = withTransaction(() => {
+    const count = alertsRepo.removeBySavedSearch(savedSearchId, teamId);
     savedSearchesRepo.remove(savedSearchId, teamId);
+    return count;
   });
-  return savedSearch;
+  return { savedSearch, deletedAlertCount };
 }

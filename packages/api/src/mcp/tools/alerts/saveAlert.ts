@@ -4,6 +4,7 @@ import * as config from '@/config';
 import {
   type AlertInput,
   createAlert,
+  getAlertById,
   updateAlert,
   validateAlertInput,
 } from '@/controllers/alerts';
@@ -53,12 +54,15 @@ export function registerSaveAlert({
         'required: pass "channels", or the legacy singular "channel" for one ' +
         '(webhook IDs come from clickstack_get_webhook). Updates replace the ' +
         'alert configuration rather than merging it: channels you do not resend are ' +
-        'removed, omitted name and message are cleared, omitted displayName and tags ' +
-        'are re-derived from the source, and settings this tool cannot set ' +
-        '(note, consecutive-window count) are cleared. Omitting both ' +
+        'removed, omitted name and message are cleared, and omitted displayName ' +
+        'and tags are re-derived from the source. Omitted note, ' +
+        'numConsecutiveWindows and renotifyIntervalMinutes keep their stored ' +
+        'values. Omitting both ' +
         'scheduleStartAt and scheduleOffsetMinutes keeps the stored schedule; ' +
         'clearing scheduleStartAt without an offset resets the offset to 0. Read the alert with ' +
-        'clickstack_get_alert first and resend every field you want to keep.',
+        'clickstack_get_alert first and resend every field you want to keep. ' +
+        'Silencing is not changed here; use clickstack_silence_alert and ' +
+        'clickstack_unsilence_alert.',
       inputSchema: mcpSaveAlertSchema,
     },
     async input => {
@@ -73,6 +77,11 @@ export function registerSaveAlert({
       if (alertId != null) {
         const idError = validateObjectId(alertId, 'alert ID');
         if (idError) return idError;
+      }
+
+      const existing = alertId ? await getAlertById(alertId, teamId) : null;
+      if (alertId && !existing) {
+        return mcpUserError('Alert not found');
       }
 
       // Inline alerts: run the chart config through the shared external
@@ -113,6 +122,19 @@ export function registerSaveAlert({
         scheduleStartAt: input.scheduleStartAt,
         name: input.name,
         message: input.message,
+        // Unlike name and message, an omitted note, window count or re-notify
+        // interval keeps the
+        // stored value: callers written before this tool accepted them would
+        // otherwise wipe what was set in the UI. null still clears.
+        note: input.note === undefined ? existing?.note : input.note,
+        numConsecutiveWindows:
+          input.numConsecutiveWindows === undefined
+            ? existing?.numConsecutiveWindows
+            : input.numConsecutiveWindows,
+        renotifyIntervalMinutes:
+          input.renotifyIntervalMinutes === undefined
+            ? existing?.renotifyIntervalMinutes
+            : input.renotifyIntervalMinutes,
         displayName: input.displayName,
         tags: input.tags,
         groupBy: input.groupBy,

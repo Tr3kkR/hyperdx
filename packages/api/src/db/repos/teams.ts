@@ -22,6 +22,8 @@ export type TeamDoc = {
   fieldMetadataDisabled?: boolean;
   parallelizeWhenPossible?: boolean;
   filterKeysFetchLimit?: number;
+  maxExemplars?: number;
+  filterValuesExactByDefault?: boolean;
 };
 
 const spec = {
@@ -33,6 +35,7 @@ const spec = {
     'isMetricsSeriesTableEnabled',
     'fieldMetadataDisabled',
     'parallelizeWhenPossible',
+    'filterValuesExactByDefault',
   ],
 } as const;
 
@@ -87,6 +90,8 @@ export function create(
       collectorAuthenticationEnforced:
         input.collectorAuthenticationEnforced ?? false,
       isMetricsSeriesTableEnabled: input.isMetricsSeriesTableEnabled ?? false,
+      maxExemplars: input.maxExemplars ?? null,
+      filterValuesExactByDefault: input.filterValuesExactByDefault ?? null,
       createdAt: input.createdAt ?? new Date(timestamp),
       updatedAt: input.updatedAt ?? new Date(timestamp),
     },
@@ -95,8 +100,8 @@ export function create(
   getDb()
     .prepare(
       `INSERT INTO teams
-    (id,name,allowedAuthMethods,hookId,apiKey,collectorAuthenticationEnforced,isMetricsSeriesTableEnabled,createdAt,updatedAt)
-    VALUES (@id,@name,@allowedAuthMethods,@hookId,@apiKey,@collectorAuthenticationEnforced,@isMetricsSeriesTableEnabled,@createdAt,@updatedAt)`,
+    (id,name,allowedAuthMethods,hookId,apiKey,collectorAuthenticationEnforced,isMetricsSeriesTableEnabled,maxExemplars,filterValuesExactByDefault,createdAt,updatedAt)
+    VALUES (@id,@name,@allowedAuthMethods,@hookId,@apiKey,@collectorAuthenticationEnforced,@isMetricsSeriesTableEnabled,@maxExemplars,@filterValuesExactByDefault,@createdAt,@updatedAt)`,
     )
     .run(row);
   return findById(row.id as string)!;
@@ -115,6 +120,8 @@ const updateColumns = new Set([
   'fieldMetadataDisabled',
   'parallelizeWhenPossible',
   'filterKeysFetchLimit',
+  'maxExemplars',
+  'filterValuesExactByDefault',
 ]);
 
 export function update(id: string, changes: Partial<TeamDoc>): TeamDoc | null {

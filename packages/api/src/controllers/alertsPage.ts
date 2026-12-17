@@ -1,5 +1,5 @@
 import { MAX_ALERT_DISPLAY_NAME_LENGTH } from '@hyperdx/common-utils/dist/types';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { type AlertPageRefs, withDisplayRefs } from '@/controllers/alerts';
 import * as alertsRepo from '@/db/repos/alerts';

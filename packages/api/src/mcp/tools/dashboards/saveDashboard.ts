@@ -1,12 +1,11 @@
 import {
   getFilterVariableName,
   isFilterVariableEnabled,
-  isPrometheusLabelFilter,
 } from '@hyperdx/common-utils/dist/filters';
 import { isPromqlSavedChartConfig } from '@hyperdx/common-utils/dist/guards';
 import type { DashboardContainer } from '@hyperdx/common-utils/dist/types';
 import { uniq } from 'lodash';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import * as config from '@/config';
 import { recordDashboardOnboardingIfHasTiles } from '@/controllers/dashboard';
@@ -23,6 +22,7 @@ import {
   convertExternalTilesToInternal,
   convertToExternalDashboard,
   createDashboardBodySchema,
+  isPromqlFilter,
   resolveSavedQueryLanguage,
   updateDashboardBodySchema,
   validateDashboardTiles,
@@ -44,7 +44,7 @@ import {
   getSavedFilterValueWarnings,
   getTileVariableWarnings,
 } from './validation';
-import { withResolvedFilterVariableNames } from './variables';
+import { toMcpOutputFilters } from './variables';
 
 export function registerSaveDashboard({
   context,
@@ -244,9 +244,7 @@ async function createDashboard({
         text: JSON.stringify(
           {
             ...externalDashboard,
-            filters: withResolvedFilterVariableNames(
-              externalDashboard.filters ?? [],
-            ),
+            filters: toMcpOutputFilters(externalDashboard.filters ?? []),
             ...(frontendUrl
               ? { url: `${frontendUrl}/dashboards/${newDashboard._id}` }
               : {}),
@@ -321,6 +319,7 @@ async function updateDashboard({
     tiles: tilesWithId,
     filters,
     existingTiles: existingDashboard.tiles ?? [],
+    existingFilters: existingDashboard.filters ?? [],
     containers: effectiveContainers,
   });
   if (validationError) {
@@ -354,9 +353,9 @@ async function updateDashboard({
     tilesWithId,
     existingTileIds,
   );
-  // With PromQL disabled, reads hide PromQL tiles and PROMETHEUS_LABEL
-  // filters, so the agent's lists never contain them. Keep them rather than
-  // delete what it could not see. A request tile that reuses a hidden tile's
+  // With PromQL disabled, reads hide PromQL tiles and PromQL filters, so the
+  // agent's lists never contain them. Keep them rather than delete what it
+  // could not see. A request tile that reuses a hidden tile's
   // id replaces it.
   const requestTileIds = new Set(requestTiles.map(tile => tile.id));
   const internalTiles = promqlEnabled
@@ -389,8 +388,7 @@ async function updateDashboard({
     const hiddenFilters = promqlEnabled
       ? []
       : (existingDashboard.filters ?? []).filter(
-          filter =>
-            isPrometheusLabelFilter(filter) && !requestFilterIds.has(filter.id),
+          filter => isPromqlFilter(filter) && !requestFilterIds.has(filter.id),
         );
 
     // The body schema checks that variable names are unique only across the
@@ -443,6 +441,7 @@ async function updateDashboard({
     teamId,
     internalTiles,
     existingTileIds,
+    filters: updatedDashboard.filters,
   });
 
   recordDashboardOnboardingIfHasTiles(userId, updatedDashboard.tiles);
@@ -457,9 +456,7 @@ async function updateDashboard({
         text: JSON.stringify(
           {
             ...externalDashboard,
-            filters: withResolvedFilterVariableNames(
-              externalDashboard.filters ?? [],
-            ),
+            filters: toMcpOutputFilters(externalDashboard.filters ?? []),
             ...(frontendUrl
               ? { url: `${frontendUrl}/dashboards/${updatedDashboard._id}` }
               : {}),

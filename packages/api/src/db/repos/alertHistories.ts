@@ -34,8 +34,8 @@ function reviveErrors(
 function fromRow(row: Record<string, unknown> | undefined): HistoryDoc | null {
   if (!row) return null;
   const doc = rowToDoc(row, {
-    dates: ['createdAt'],
-    booleans: ['fired'],
+    dates: ['createdAt', 'lastNotifiedAt'],
+    booleans: ['fired', 'includesFiringGroups'],
     json: ['lastValues', 'errors', 'analytics', 'groupValues'],
   });
   doc.lastValues = ((doc.lastValues ?? []) as IAlertHistory['lastValues']).map(
@@ -50,8 +50,8 @@ export function create(input: HistoryInput): HistoryDoc {
   getDb()
     .prepare(
       `INSERT INTO alerthistories
-     (id,alert,counts,createdAt,state,lastValues,"group",fired,groupValues,errors,analytics)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+     (id,alert,counts,createdAt,state,lastValues,"group",fired,includesFiringGroups,groupValues,errors,analytics,lastNotifiedAt)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     )
     .run(
       normalizeId(String(id)),
@@ -62,9 +62,13 @@ export function create(input: HistoryInput): HistoryDoc {
       JSON.stringify(input.lastValues ?? []),
       input.group ?? null,
       input.fired == null ? null : Number(input.fired),
+      input.includesFiringGroups == null
+        ? null
+        : Number(input.includesFiringGroups),
       input.groupValues?.length ? JSON.stringify(input.groupValues) : null,
       input.errors == null ? null : JSON.stringify(input.errors),
       input.analytics == null ? null : JSON.stringify(input.analytics),
+      input.lastNotifiedAt == null ? null : input.lastNotifiedAt.getTime(),
     );
   return fromRow(
     getDb()

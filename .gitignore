@@ -112,3 +112,4 @@ packages/*/reports/
 docs/superpowers/
 .superpowers/
 .playwright-mcp/
+.agents/

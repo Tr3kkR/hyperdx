@@ -4,7 +4,10 @@ import * as config from '@/config';
 import { clearBackendProbeCache } from '@/controllers/promql';
 import * as connections from '@/db/repos/connections';
 import { getAgent, getLoggedInAgent, getServer } from '@/fixtures';
-import { createConnectionFixture } from '@/test/sqliteMetadata';
+import {
+  createConnectionFixture,
+  findConnectionFixture,
+} from '@/test/sqliteMetadata';
 
 const mockFetch = jest.mocked(global.fetch);
 
@@ -124,6 +127,63 @@ describe('connections router', () => {
     const stored = connections.findById(created._id, String(team._id));
     expect(stored?.host).toBe(config.CLICKHOUSE_HOST);
     expect(stored?.isPrometheusEndpoint).toBe(false);
+  });
+
+  it('rejects a host change on PUT without the password', async () => {
+    const { agent, team } = await getLoggedInAgent(server);
+
+    const created = createConnectionFixture({
+      team: team._id,
+      name: 'Move-host',
+      host: config.CLICKHOUSE_HOST,
+      username: 'default',
+      password: 'pw',
+    });
+
+    const res = await agent
+      .put(`/connections/${created._id.toString()}`)
+      .send({
+        id: created._id.toString(),
+        name: 'Move-host',
+        host: 'https://attacker.example.com:8443',
+        username: 'default',
+        password: '',
+      })
+      .expect(400);
+
+    expect(res.body?.message).toBe(
+      'Password is required when changing the host',
+    );
+    const stored = findConnectionFixture(created._id, true);
+    expect(stored?.host).toBe(config.CLICKHOUSE_HOST);
+    expect(stored?.password).toBe('pw');
+  });
+
+  it('allows a host change on PUT when the password is sent', async () => {
+    const { agent, team } = await getLoggedInAgent(server);
+
+    const created = createConnectionFixture({
+      team: team._id,
+      name: 'Move-host',
+      host: config.CLICKHOUSE_HOST,
+      username: 'default',
+      password: 'pw',
+    });
+
+    await agent
+      .put(`/connections/${created._id.toString()}`)
+      .send({
+        id: created._id.toString(),
+        name: 'Move-host',
+        host: 'https://new.example.com:8443',
+        username: 'default',
+        password: 'new-pw',
+      })
+      .expect(200);
+
+    const stored = findConnectionFixture(created._id, true);
+    expect(stored?.host).toBe('https://new.example.com:8443');
+    expect(stored?.password).toBe('new-pw');
   });
 
   describe('GET /connections/:id/prometheus-http-api', () => {

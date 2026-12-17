@@ -8,7 +8,7 @@ export type FavoriteDoc = {
   id: string;
   user: string;
   team: string;
-  resourceType: 'dashboard' | 'savedSearch';
+  resourceType: string;
   resourceId: string;
   createdAt: Date;
   updatedAt: Date;

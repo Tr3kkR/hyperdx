@@ -6,6 +6,900 @@ PR — keep the `hyperdx-release-notes` comment marker intact when editing so yo
 edits survive regeneration. Per-package detail lives in each
 `packages/*/CHANGELOG.md`.
 
+## v2.49.0 — 2026-12-14
+
+<!-- hyperdx-release-notes version=2.49.0 inputs=451a0d1e6710 -->
+
+**Search column edits and replay seeking mode**
+
+The Columns and Sort popovers on the search results table now edit the search
+itself: pick the columns you want and the order you want them in, and the
+search's `SELECT` and `ORDER BY` change with them, so you can reshape a result
+set without dropping into the query editor. Session sources also take a new
+compatibility mode for seeking, which keeps pages built with CSS-in-JS libraries
+from losing their styles when you jump forward through a replay. Agents talking
+to the MCP server can now delete alerts and saved searches as well as create
+them. Generated queries also quote table and field identifiers and escape filter
+values, so a table, column or filter value whose text needs quoting no longer
+produces broken SQL.
+
+### ✨ New Features
+
+- **Edit a search's `SELECT` and `ORDER BY` from the results table**: the Columns
+  and Sort popovers on the results table now change the search's selected
+  columns and sort order directly, so adding a column or re-sorting is a couple
+  of clicks rather than a trip to the query editor. The table controls row has
+  been tidied up alongside it.
+- **A compatibility mode for seeking in session replay**: session sources take a
+  new "Compatibility mode for seeking" setting, and with it on the replay player
+  seeks without rrweb's virtual DOM — so a page styled with a CSS-in-JS library
+  such as Emotion no longer loses its styles after you jump forward.
+- **Delete alerts and saved searches over MCP**: new `clickstack_delete_alert`
+  and `clickstack_delete_saved_search` tools let an agent clean up alerts and
+  saved searches directly, without having to fall back to the REST API.
+
+### 🔧 Improvements
+
+- **More of the app reachable from Cmd+K**: the command menu now includes Service
+  map, Saved searches, Dashboards, Dashboard templates, Import dashboard and the
+  LLM preset dashboard, so you can jump to them without going via the sidebar.
+  Alerts is hidden from the menu in local mode, where it isn't available.
+- **The Service map Beta badge sits on the page**: the badge marking Service map
+  as beta now appears on the page itself rather than next to the sidebar entry,
+  so it is visible while you are using the feature.
+- **`clickstack_describe_source` explains columns better**: describing a source
+  now returns each column's comment and, where a column is materialised, the
+  expression behind it, and raw SQL guidance steers agents towards materialised
+  columns rather than digging into map keys — so a query an agent writes against
+  your schema is both better informed and cheaper to run.
+
+### 🐛 Bug Fixes
+
+- **Generated queries quote identifiers and escape filter values**: table and
+  field names are now quoted, and filter values escaped, in the SQL HyperDX
+  generates in the app, the API and the CLI — so a table or column whose name
+  needs quoting, or a filter value containing a quote, no longer produces SQL
+  that fails or matches the wrong rows. Generated Lucene filters escape their
+  values and field names the same way, so filtering on a value or a field whose
+  text carries Lucene syntax now searches for what you clicked on.
+- **`clickstack_describe_source` samples values from rollup sources, and says
+  when it can't**: describing a source that has a KV rollup table now returns
+  column value samples (`lowCardinalityValues`), which were missing for those
+  sources, and where sampling comes back with nothing the response carries
+  `samplingWarnings` instead of presenting an empty list as the column's real
+  values — so an agent writing a filter knows whether it has actually seen the
+  values.
+- **A top-level `where` now filters every select item**: in `clickstack_table`
+  and `clickstack_timeseries`, the top-level `where` applies to each select item
+  even when that item has its own `where` written in a different language —
+  previously such an item silently counted rows from every service. The
+  `warnings` array that reported the mismatch is no longer returned.
+- **PromQL results with thousands of series stay within the response size
+  limit**: `clickstack_promql`, and `clickstack_query_tile` on a PromQL tile,
+  kept the labels of every series after trimming the rows, so a query matching a
+  few thousand series came back several megabytes long instead of around 50,000
+  characters. The result now carries the rows that fit together with the labels
+  of just those series, notes when the last series is cut partway, and suggests
+  aggregating with `sum by ()` and ranking with `topk()` to see the series that
+  matter.
+- **Careers page job listings load from the Ashby board**: the careers page
+  reads open roles from the ClickHouse Ashby job board instead of Greenhouse.
+
+<!-- hyperdx-package-list -->
+
+### 📦 Package changelogs
+
+- `@hyperdx/api` 2.48.0 → 2.49.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/api/CHANGELOG.md#2490)
+- `@hyperdx/app` 2.48.0 → 2.49.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/app/CHANGELOG.md#2490)
+- `@hyperdx/cli` 0.9.2 → 0.9.3 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/cli/CHANGELOG.md#093)
+- `@hyperdx/common-utils` 0.37.0 → 0.38.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/common-utils/CHANGELOG.md#0380)
+- `@hyperdx/otel-collector` 2.48.0 → 2.49.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/otel-collector/CHANGELOG.md#2490)
+
+<!-- /hyperdx-package-list -->
+
+## v2.48.0 — 2026-12-09
+
+<!-- hyperdx-release-notes version=2.48.0 inputs=3524c838815c -->
+
+**"All" dashboard filters and exemplar overlays**
+
+Static list and SQL query dashboard filters can now offer an "All" option, so one
+selection runs every tile against every value the filter holds — `$variable` and
+`$__filter` expand to all of them and `$__conditionalAll` becomes `1=1`, matching
+Grafana. Time charts on metric and PromQL sources can now overlay exemplars —
+individual trace-linked data points you can hover for trace metadata and open the
+trace from — behind the `NEXT_PUBLIC_ENABLE_EXEMPLARS` flag and a per-chart
+toggle. Team settings has been rebuilt as a sidebar with one page per setting and
+a search box that jumps straight to an individual setting, alerts take an opt-in
+"Re-notify every N minutes" setting so one that keeps firing no longer notifies on
+every evaluation, and the alert details page is now enabled in every deployment,
+so the `NEXT_PUBLIC_ENABLE_ALERT_DETAILS` flag that gated it is gone. This release
+also closes an authentication gap in the preset ingestion API key added in
+v2.47.0: if you set `ENABLE_INGESTION_API_KEY` on a deployment where no team had
+been created yet, the collector's OTLP receiver accepted telemetry without any
+authentication, so upgrade if you run the app image with that variable set.
+
+### 💥 Breaking Changes
+
+- **`NEXT_PUBLIC_ENABLE_ALERT_DETAILS` has been removed**: the alert details page
+  (`/alerts/:id`) is now enabled in every deployment, so private, OSS and
+  LogHouse environments get the same page cloud already had, and the flag that
+  gated it no longer has any effect. Remove it from your deployment
+  configuration; if you were leaving it unset to keep the page hidden, it is now
+  reachable for everyone.
+- **A quoted value after `>`, `>=`, `<` or `<=` now compares, so existing
+  searches change results**: `Duration:>"100"` and
+  `Timestamp:>"2024-01-01 10:00:00"` built `Duration > ''` plus a free-text
+  search for the value, and now build the same SQL as the unquoted form. A saved
+  search, dashboard tile or alert that uses the quoted form will return different
+  results after upgrading: it compared the field to an empty string, which failed
+  with a ClickHouse error on number, `Date` and `DateTime` columns and matched the
+  wrong rows elsewhere — `<"…"` matched nothing, `>="…"` matched any row whose
+  body contained the value — and it now compares the field to the value. Check
+  anything that relies on the quoted form, alerts especially.
+
+### ✨ New Features
+
+- **An "All" option for dashboard filters**: turn on Include "All" option in a
+  static list or SQL query filter's settings and its dropdown offers "All", which
+  selects every option at once. With "All" selected, `$variable` and `$__filter`
+  use every option and `$__conditionalAll` expands to `1=1`, matching Grafana. On
+  a SQL query filter, "All" selects every option the query returns, up to 1,000 —
+  above that tiles show an error, so add a `LIMIT` if your query can return more;
+  tiles wait for the options to load before running, the options are refetched on
+  every dashboard refresh so "All" picks up new values even when the filter's
+  query ignores the time range, and if the options query hits its 30 s time limit
+  the filter, the tiles using its "All" and MCP tile runs warn that the list may
+  be incomplete. A SQL query filter set to "All" also gives other filters' options
+  queries every option, as it already did for tiles, and those filters wait for
+  the options to load; filters whose options queries reference each other in a
+  loop that includes an "All" filter are disabled, with an error on the filters
+  and their tiles, the filter editor won't save such a loop, and MCP warns on save
+  and fails tile runs. The external API and MCP accept `allowAll` on both filter
+  types and `all: true` on a saved filter value, an MCP tile run with "All" runs
+  the filter's query to fill in its options, and the SQL query filter preview now
+  shows the generated SQL for the full values query, with variables and macros
+  filled in, and groups "All" with the other selection options.
+- **A sidebar and a search box for team settings**: team settings now has a
+  sidebar with one page per setting, and a search box that finds individual
+  settings — "Parallelize queries when possible", for instance — and jumps to
+  them, so you no longer have to know which tab a setting lived under. API keys
+  and organisation API keys share one page, and old `?tab=` links redirect to
+  the new pages.
+- **Alerts can re-notify on an interval instead of every evaluation**: an alert
+  takes a new opt-in "Re-notify every N minutes" setting
+  (`renotifyIntervalMinutes`), and while it keeps firing it notifies at most once
+  per interval — so a long-running incident no longer pages you on every check.
+  Leave it unset and the alert behaves exactly as it does today, and resolve
+  notifications are unchanged either way. The interval also holds through a missed
+  evaluation: a failed query, a restarted check or a run longer than the interval
+  leaves fewer breaching rows in the lookback, which dropped a firing alert with
+  consecutive windows to PENDING, lost its last notification time and notified
+  again as soon as it was ALERT again. A catch-up run covering an OK window and
+  then a new breach counts as one incident, as it already did with a single
+  window, and an incident that never reaches ALERT no longer sends a resolve
+  notification.
+- **Saved searches remember their time range**: a saved search now keeps the
+  time range you selected — the past 1 day, say, or a live tail interval — and
+  opens with it instead of always starting in live tail, so a search you come
+  back to shows the window it was written for.
+- **Organisation API keys can be restricted to one surface**: an organisation
+  API key can now be limited to the MCP server or to the External API, so a key
+  you hand to an agent can no longer call `/api/v2` and read connections that are
+  hidden from agents. A key created without a restriction keeps working on both,
+  as does a personal access key, so nothing changes for the keys you already
+  have.
+- **Tile text can reference data source and connection variables**: the text on a
+  dashboard tile can now reference `DATA_SOURCE` and `CONNECTION` variables, so
+  the words around a chart name the source or connection the dashboard is
+  currently pointed at instead of being written for one of them, and the MCP
+  dashboard tools expand those references in tile text as well, so an agent
+  reading a tile sees the resolved values rather than the raw reference. Those
+  variables also now carry field references, so what you write can reach the
+  fields of the source a variable points at, and the new `sqlidentifier` variable
+  format renders a value as a quoted ClickHouse identifier for the places SQL
+  expects a table or column name rather than a literal.
+- **More global variables for dashboard links**: a row-click link template can
+  now use `{{__from}}`, `{{__to}}`, `{{__timezone}}`, `{{__url_time_range}}` and
+  `{{__all_variables}}`, along with a
+  `{{formatDate <value> "iso"|"seconds"|"ms"}}` helper, so an external link
+  carries the time range you were reading. A dashboard link can also set a
+  destination filter by variable name (`kind: "variableTemplate"`), which lets a
+  static list filter be prefilled, and can carry the current dashboard's filters
+  over with `includeCurrentFilters`. Markdown tiles expand `$__from`, `$__to`,
+  `$__timezone`, `$__url_time_range` and `$__all_variables`, and a new
+  `${var:url}` format URL-encodes a variable's value.
+- **Share a single dashboard tile by link**: a tile opened fullscreen is now held
+  in the dashboard's URL, so you can send someone that one tile rather than the
+  whole dashboard. `fullscreenTileId` names the tile, and `fullscreenFrom`,
+  `fullscreenTo` and `fullscreenGranularity` carry the range and granularity you
+  picked inside the fullscreen view, separately from the dashboard's own. Opening
+  the link lands on that tile in fullscreen, browser back and forward step
+  through the view, and the dashboard's other URL parameters are kept.
+- **Pick a dashboard's live mode refresh interval**: live mode no longer refreshes
+  on a fixed cadence — you can choose an interval from 30 seconds up to the
+  default for the dashboard's time range, so a wall-mounted dashboard can poll
+  as often as you actually need it to.
+- **Filter a dashboard from a pie slice or a bar**: clicking a slice on a pie
+  chart or a bar on a bar chart now adds that value to the dashboard's ad hoc
+  filters, so you can narrow every tile to the series you just spotted instead of
+  writing the filter out yourself.
+- **MCP query results report what they cost, and pattern mining can read just the
+  start of each body**: `clickstack_query_tiles` now reports each tile's wall time
+  as `elapsedMs`, plus the rows and bytes read for builder and SQL tiles, and
+  PromQL results from `clickstack_promql` and `clickstack_query_tile` carry
+  `elapsedMs` too — so an agent working through a dashboard can tell which tile is
+  the expensive one rather than guessing. `clickstack_event_patterns`,
+  `clickstack_emerging_signals` and `clickstack_describe_source` report theirs as
+  `statistics` — `elapsed`, `rows_read`, `bytes_read` and `queries`, summed over
+  every ClickHouse query a single call made. The two pattern tools also take a new
+  `maxBodyChars` argument that truncates each body in the query itself, so long
+  stack traces and dumps collapse into patterns you can drill into instead of each
+  one looking unique.
+
+### 🧪 Experimental
+
+- **Exemplar overlays on metric and PromQL time charts**: a time chart on a
+  metric or PromQL source can overlay exemplars — individual trace-linked data
+  points — with the "Show exemplars" toggle in the chart editor's display
+  settings. Hovering a marker shows the exemplar's own value and time plus trace
+  metadata from a trace source you nominate, with a button to open the trace.
+  Markers are sampled the way Grafana samples them: bucketed at the chart's
+  granularity, keeping the slowest trace in each bucket plus any further trace
+  more than 2σ below it, so the overlay shows the shape of the latency
+  distribution rather than tracing the top of the chart. A marker sits at the
+  trace's own measurement, so it is only drawn where that is honest — a single
+  non-ratio histogram series with no group by, aggregated in a way that leaves
+  the axis on the observation scale, or for PromQL an expression that plots a
+  duration — and markers outside the rendered window, or below a fitted y-axis
+  floor, are dropped rather than moved, with the count surfaced on the chart.
+  Off for the whole deployment unless you set `NEXT_PUBLIC_ENABLE_EXEMPLARS`,
+  and off per chart until you turn the toggle on; how many markers a chart draws
+  is the team setting Max Exemplars per Chart.
+- **Exemplar settings on API- and agent-authored tiles**: `enableExemplars` and
+  `exemplarTraceSourceId` are now accepted on line and stacked-bar tiles through
+  the external v2 API and the MCP dashboard tools, survive the tile conversion in
+  both directions, and are documented in the OpenAPI spec — previously they
+  validated on write and were dropped before persistence, so they could not be
+  set through any surface. `exemplarTraceSourceId` has to be an ObjectId naming a
+  source that exists for your team and is actually a Trace source, so a tile can
+  no longer save cleanly with every marker's "view trace" link pointing nowhere.
+
+### 🔧 Improvements
+
+- **Filters on Map keys use the key=value index**: an ad hoc or dashboard filter
+  on a Map key renders as `toString(Map['k']) = 'v'`, a shape the
+  `has(<items>, ...)` rewrite skipped, so the query decoded the whole Map for
+  every row it read. Those filters now go through the Map's KV items index like
+  the rest, as do SQL filters expanded by `$__filters` in raw SQL tiles and SQL
+  query dashboard filters, which Lucene filters already did. Where `$__filters`
+  sits somewhere the items column is out of scope — above a `SELECT *` subquery,
+  say — the query is retried with the previous Map subscript form.
+- **Filter value lookups no longer tie up a connection**: the search filter panel
+  started every batch of filter value text index reads at once, so on a slow
+  service a single page load held about ten proxy requests open per Map column.
+  At most four of those reads now run at a time per connection in each browser
+  tab or API process, leaving room for the queries you are actually waiting on.
+- **A filter bar you can order, with long selections collapsed**: the edit filters
+  modal now shows up/down controls on each filter, and the order you set there
+  drives both the modal list and the filter bar, so the filters you reach for most
+  can sit first instead of wherever they happened to be created. Every dashboard
+  filter type also hides the selected values past the first three behind a
+  "+N more" toggle, as ad hoc filters already did, so a filter with many
+  selections no longer stretches the bar down the page. The dashboard's warning
+  banner has gained a "Remove ignored values from URL" button as well, so filter
+  values in the link that the dashboard can't apply can be cleared without
+  editing the URL by hand.
+- **Stacked bar charts draw only the series that fit**: a stacked bar chart now
+  draws as many series as fit in 1,500 bars by default, rather than working
+  through every one of them, and the hidden-series warning counts the series past
+  that draw limit — so a high-cardinality group by renders instead of grinding.
+- **Row lookups make better use of the ClickHouse filesystem cache**: opening a
+  row now reads from the filesystem cache when the row is already there, and
+  without filling the cache with data nothing else is likely to read — so the
+  lookup is cheaper where it can be, and doesn't push out the data your queries
+  do depend on.
+- **Claude Sonnet 5.5 is the default for the Anthropic assistant**: the
+  assistant now uses Claude Sonnet 5.5 by default, and its rates are included in
+  the LLM cost estimates, so those estimates stay accurate on the new default.
+- **A quiet grouped alert reads far less history on each tick**: a due grouped
+  alert whose threshold a value of 0 does not breach now reads only its last
+  evaluation's history rows — one per group — instead of every row in the
+  lookback window, so an alert with many groups that is sitting at zero costs
+  much less to evaluate.
+- **Alerts are blocked on tiles whose text references a variable**: a dashboard
+  tile whose text references a data source or connection variable can no longer
+  have an alert saved on it. What such a tile reads depends on the variable
+  selection in front of you, which an alert check has no way to pin down, so the
+  tile is refused when you set the alert rather than leaving you with one you
+  can't rely on.
+- **Fit a search results column to its content**: double-click a column's resize
+  handle in the search results table to size it to what it holds, instead of
+  dragging the handle until it looks about right. A fitted column stops at 600px
+  or half the visible table width, and the last column goes back to filling the
+  table. The row above the results also leads with the group by now, followed by
+  the result count and a shorter `2,895 rows scanned · 216ms` summary, with the
+  actions on the right.
+- **The ClickHouse server version is easier to get at**: every connection's
+  ClickHouse server version is now included in the "Copy debug info" report, so
+  the version is in the detail you paste into a support thread rather than
+  something you have to go and ask ClickHouse for. HyperDX's own ClickHouse proxy
+  spans record it too, as `hyperdx.clickhouse_proxy.clickhouse.version`, so query
+  errors and latency can be compared either side of a ClickHouse upgrade when you
+  monitor your own deployment.
+
+### 🐛 Bug Fixes
+
+- **The preset ingestion key is enforced before a team exists**: with
+  `ENABLE_INGESTION_API_KEY` set and no team created yet, the app image's OTLP
+  receiver accepted data without authentication, so anyone who could reach the
+  endpoint on a fresh deployment could write to it. The receiver now requires the
+  `INGESTION_API_KEY` you set, so a collector pointed at a brand-new deployment
+  has to present that key.
+- **Unauthenticated requests are limited before they cost anything**: an email
+  address can now make at most 10 failed password login attempts every two
+  minutes, so a password is no longer open to being guessed at full speed. Request
+  bodies are also read only once the caller is known — an anonymous request could
+  make the API parse up to 32 MB of body before it answered 401 — and public
+  routes such as login and register accept bodies up to 100 KB, while signed-in
+  users and API keys keep the 32 MB limit.
+- **Local mode keeps ClickHouse credentials out of the query string**: in local
+  mode, when ClickHouse is on the same origin as the UI — as it is where
+  ClickHouse itself serves the ClickStack UI at `/clickstack` — the username and
+  password were always put in the query string, where proxy and load balancer
+  access logs recorded them. Those credentials now stay in the `Authorization`
+  header instead, so they are no longer written to logs along the way.
+- **Alert notifications reach webhooks and Slack**: generic and incident.io alert
+  webhooks went out as `User-Agent: undici`, which some receivers' firewalls
+  reject with a 403; they now send `ClickStack-Alerts/<version>`, and a
+  User-Agent you set in the webhook's own headers still takes precedence. An
+  alert whose message ran past Slack's 3,000-character limit for a block failed
+  to send at all, so the notification you were relying on never arrived; those
+  alerts now notify Slack successfully.
+- **Aliased columns sort and filter, and a non-timestamp sort orders the whole
+  range**: clicking a formula, group-by or multi-series metric alias in a table
+  chart did not sort by it, because the aliased column was not matched to the
+  underlying series, and a filter applied from a search results column whose
+  alias contains a dot — "user.id", say — did not filter correctly; both now
+  follow the column you picked. A search whose leading sort key isn't the
+  timestamp was also still queried in time buckets, which orders rows within each
+  bucket rather than across the range you asked for, and now runs without time
+  bucketing so the sort you picked applies to the whole result.
+- **Time charts label every x-axis tick with its date, and zero-value points
+  drill down to zero**: a time chart bucketed by a day or longer repeated the time
+  — `00:00:00` — on every tick after the first, leaving you to count buckets to
+  work out which day you were looking at, and finer buckets over a range spanning
+  more than a day (the last 7 days at 12 hour granularity, say) repeated only the
+  time of day. Each tick now shows its date, and a bucket that doesn't start at
+  midnight in the display time zone shows the date and the time. Clicking a point
+  whose value was 0 also searched every event in that time bucket rather than the
+  ones it was drawn from, and now filters to events with a value of 0, as it
+  already did for every other value.
+- **Shared Chart Explorer and temporary dashboard links survive being pasted**:
+  the URL state for Chart Explorer and temporary dashboards is now
+  percent-encoded, so a link you send through Slack or Teams, or paste into a
+  terminal, arrives whole instead of being cut short at the first character the
+  receiving app won't carry.
+- **Smaller fixes around pickers, modals and source settings**: the time picker
+  now closes on a click outside it or on Escape, instead of staying open over the
+  row side panel you get from clicking a search result; a tile's alert button
+  opens the tile editor with the alert panel already showing, on the tile's
+  existing alert or on a new one, rather than an editor where "Add alert" had to
+  be clicked again; the "discard unsaved changes" confirm opens above the edit
+  alert modal instead of behind it, where it left the modal impossible to close;
+  adding or removing a table column no longer refetches the search histogram
+  above it; and the metric explorer, with the metric name, attribute and
+  Kubernetes facet lookups behind it, now uses the query settings configured on
+  the source.
+- **Accessible names and contrast in the collapsed nav and onboarding checklist**:
+  with the side nav collapsed to icons, the page links and the logo link had no
+  text, so screen readers announced each of them only as "link", and the Help
+  button was announced only as "button" — or as "New updates available" when a
+  release was unseen; the labels now stay in the page, visually hidden. The
+  onboarding checklist's step circles are also drawn with more contrast, and the
+  first incomplete step is no longer singled out, since you can start whichever
+  step you like.
+- **PromQL works on ClickHouse 26.11 and no longer exhausts memory on large
+  tables**: a label lookup with `match[]` failed on ClickHouse 26.11, which
+  requires the `return_columns` argument of `timeSeriesSelector()`, and now passes
+  it. PromQL queries on the `table-function` backend are capped with
+  `max_result_bytes` (8 MB) as well as `max_result_rows` — each row there is a
+  whole series, so the row limit on its own let a single wide range query return a
+  body large enough to exhaust the API's memory, and such a query now fails with
+  "Limit for result exceeded". The MCP tool `clickstack_describe_source`, pointed
+  at a PromQL source over a ClickHouse TimeSeries table, reads metric names from
+  the tags table with no time window rather than running out of memory, and lists
+  label names for a single metric when you pass the new `metricName` argument.
+- **Emerging signals no longer reports one pattern as both new and gone**: the
+  MCP tool `clickstack_emerging_signals` mines both windows in a single Drain
+  tree, in a fixed order with the baseline first, and compares them by cluster,
+  so a token that is constant in one window and varies in the other no longer
+  splits a pattern into one "new" entry and one that has gone. A new message that
+  Drain merges into a baseline pattern is reported as `new_variant` rather than
+  hidden by the merge, a baseline message that stops while the rest of its
+  pattern carries on is reported as `gone_variant`, and the baseline window
+  excludes its end, so a row on the boundary is counted once.
+- **MCP dashboards round-trip, chained queries share a budget, and unknown
+  arguments are rejected**: a filter from `clickstack_get_dashboard`, or a tile
+  from `clickstack_get_dashboard_tile`, could not be passed back unchanged to
+  `clickstack_save_dashboard` or `clickstack_patch_dashboard`, because the output
+  carried filter fields the save schema rejects; MCP output now leaves out the
+  fields a filter type fixes to one value, and `clickstack_patch_dashboard`
+  accepts an optional `tile.id`, which must match `tileId`. The trace waterfall,
+  service health and search denoise tools each gave every query in their chain the
+  full per-query time limit, so they could take up to four times that limit and
+  outlast an MCP client's request timeout — 60 seconds by default in the MCP SDK —
+  and each later query now gets only the time left, with any query still running
+  when the budget runs out aborted. An argument a tool doesn't define was also
+  silently ignored, so a misspelt name left the tool answering a different
+  question on its defaults; such a call is now rejected.
+
+### 📦 Build / Packaging
+
+- **Alpine security fixes in the HyperDX image**: the image now runs
+  `apk upgrade` as it is built, so it carries the Alpine security fixes — OpenSSL
+  and zlib among them — released after the Node and ClickHouse base images were
+  built. Node also moves from 22.23.4 to 22.23.5 in the image and in `.nvmrc`.
+
+<!-- hyperdx-package-list -->
+
+### 📦 Package changelogs
+
+- `@hyperdx/api` 2.47.0 → 2.48.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/api/CHANGELOG.md#2480)
+- `@hyperdx/app` 2.47.0 → 2.48.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/app/CHANGELOG.md#2480)
+- `@hyperdx/common-utils` 0.36.1 → 0.37.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/common-utils/CHANGELOG.md#0370)
+- `@hyperdx/otel-collector` 2.47.0 → 2.48.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/otel-collector/CHANGELOG.md#2480)
+
+<!-- /hyperdx-package-list -->
+
+## v2.47.0 — 2026-11-23
+
+<!-- hyperdx-release-notes version=2.47.0 inputs=ef75e537752a -->
+
+**RED metrics and a duration heatmap for traces**
+
+Trace search now opens on RED metrics — Throughput, Errors and Duration — in
+place of the single count histogram, so you can see how a service is behaving
+before you read a single span. A RED/Heatmap switch sits alongside them, swapping
+the three charts for the duration distribution over time, and whichever view you
+pick is kept in the URL so a reload or a shared link reopens it. Loading filter
+keys and values on large tables is a great deal faster and lighter on memory,
+and the collector's schema migration now gives the seeded tables much larger text
+index dictionary blocks on ClickHouse 26.6 and later. A SQL query dashboard
+filter can also now take a source, so its SQL can use `$__sourceTable` and
+`$__filters` the way raw SQL tiles do. Note before upgrading that changing a
+ClickHouse connection's host now requires you to supply its password again.
+
+### 💥 Breaking Changes
+
+- **`NEXT_PUBLIC_ENABLE_ADHOC_FILTERS` has been removed**: ad-hoc filters are now
+  generally available and always on, and the flag no longer has any effect.
+  Remove it from your deployment configuration; if you were leaving it unset to
+  keep ad-hoc filters hidden, they will now be visible to everyone.
+- **Changing a connection's host requires its password**: updating a
+  connection's host without sending its password used to keep the stored
+  password, so that password was then sent to the new host on the next query.
+  Both `PUT /connections/:id` and `PUT /api/v2/connections/:id` now return 400 in
+  that case, so anything that edits a connection's host — a provisioning script,
+  say — has to send the password with it. The connection form asks for the
+  password when you edit the host and shows the API's error message, and
+  Prometheus endpoints, which never use the stored password, have it cleared
+  instead.
+
+### ✨ New Features
+
+- **RED metrics above trace search results**: Throughput, Errors and Duration
+  charts replace the count histogram on trace searches. The three share a synced
+  hover cursor, Errors toggles between rate and volume, and clicking a status
+  series on the volume chart filters the results. Logs and other sources keep the
+  existing histogram.
+- **A duration heatmap for trace search**: a RED/Heatmap switch on the trace
+  search results view shows the duration distribution over time as the same tile
+  your dashboards render, so you can spot a slow tail without building a chart
+  for it. The choice is kept in the URL, so a reload or a shared link reopens the
+  same view.
+- **SQL query dashboard filters can take a source**: a SQL query filter can now
+  pick a source on its connection, or a data source variable, and can do so on a
+  connection variable too. With one chosen, its SQL can use `$__sourceTable` and
+  `$__filters`, which applies the dashboard's filter selections for that source
+  just as raw SQL tiles do. The external API and MCP read and write it as
+  `sourceId`.
+- **Saving a temporary dashboard keeps its content**: a temporary dashboard now
+  saves with its content intact, so work you started on an ad hoc dashboard
+  carries over when you decide to keep it.
+- **Silence and unsilence alerts through the external API**: `POST` and
+  `DELETE /api/v2/alerts/{id}/silenced` now silence an alert and lift that
+  silence again, so a planned maintenance window can quieten an alert from a
+  script instead of someone clicking through the UI.
+- **A preset ingestion API key on the app image**: the app image ignored
+  `INGESTION_API_KEY`, so an external collector had to use the team's generated
+  key, which changes whenever the team is recreated. Set
+  `ENABLE_INGESTION_API_KEY=true` on the API and a key you choose is accepted
+  alongside the team key, so a collector's configuration survives the team being
+  recreated. Behaviour is unchanged while the variable is unset.
+
+### 🔧 Improvements
+
+- **Larger text index dictionary blocks on the seeded tables**: on ClickHouse
+  26.6 and later, the collector's schema migration now sets
+  `text_index_dictionary_block_size = 8192` on `otel_logs`, `otel_traces` and
+  `hyperdx_sessions`, where the default is 512, making each part's text index
+  sparse index 16x smaller. Reading filter values loads that index for every part
+  on every read, and on a 537M-row table even 4,096-token blocks made those reads
+  about 10x cheaper per part, searches for a rare attribute value 3-7x faster and
+  searches for a common value 10-30% faster. Existing installs get it too — new
+  parts use the larger blocks and existing parts keep theirs until they are
+  merged — while a table that already sets the setting is left alone. If you
+  manage these tables yourself, turn the change off with
+  `HYPERDX_OTEL_EXPORTER_SET_TEXT_INDEX_BLOCK_SIZE=false`; ClickHouse 26.2–26.5
+  has no such setting and keeps 512-token blocks.
+- **Filter values arrive most frequent first on large-block text indexes**: for a
+  Map key=value text index with dictionary blocks of 2,048 or more — what the
+  collector's migration now sets — "all values" lookups read each key separately,
+  in parallel queries of at most 10 keys, and stop after 20,000 tokens per key,
+  so a key with a value per row such as a request ID or UUID can no longer hold
+  up the others. A capped list now holds the most common values, most common
+  first, rather than the alphabetically first ones. Indexes with smaller blocks,
+  including ClickHouse's default of 512, keep the previous query shape but also
+  run in parallel queries of at most 10 keys, so a cut-off affects at most nine
+  other keys, and text indexes on plain columns likewise return their most
+  frequent values.
+- **Text index lookups read 20 parts rather than every part**: map key discovery
+  and "all values" lookups read the index dictionary of every part in the time
+  range, which is slow on tables with many parts, and now read the 20 parts
+  closest to the median size instead. Log and trace sources can change the count
+  with the new "Map key index parts" setting (`mapKeyIndexMaxParts`) and which
+  parts are read with "Map key index part size" (`mapKeyIndexPartSelection`:
+  median, smallest or largest). "Load more" on a single filter key still reads
+  every part in the time range.
+- **The search page loads its filter keys and values faster**: the filter panel,
+  search bar and group-by each sent their own read for the same Map keys when the
+  page opened, which on large tables can use several GiB of memory apiece;
+  concurrent requests for the same keys now share one query. In exact mode,
+  several keys on one Map column are read with a single `groupUniqArrayMap`, and
+  plain columns and each Map or JSON column are queried separately so a slow
+  attribute map doesn't hold up the rest.
+- **"Filter Keys Fetch Limit" goes up to 10,000**: the team setting's input
+  stopped at 1,000 keys per column and now accepts up to 10,000. Map key
+  discovery returns up to the setting's value per Map column, and never fewer
+  than 1,000.
+- **A team-wide default for the search filters' "Show All Values" setting**: a
+  team can now set the default mode — All or Exact — for the search filters,
+  so everyone starts from whichever suits your tables instead of changing it
+  themselves on each visit.
+- **Autocomplete in the SQL query filter editor**: the editor for a SQL query
+  dashboard filter now suggests the tables and columns of the selected
+  connection's sources, the same way the Raw SQL tile editor does, so you can
+  write a values query without going to look up a column name.
+- **A clearer name for the "Queried values" filter type**: the dashboard filter
+  type formerly called "Queried values" is now "SQL expression values", which
+  separates it from "SQL query values" and "PromQL label values".
+- **Sidebar layout icons for the search filters panel**: showing and hiding the
+  search filters now uses the sidebar layout icons, so the control reads as a
+  panel toggle at a glance.
+- **Field backgrounds sit properly on dark popovers**: in dark mode the field
+  background now carries opacity, so it works over whatever is behind it — a
+  popover, for instance — rather than resolving to a solid colour through a
+  Click UI token. It is set directly in the theme tokens.
+- **Alert checks read far less history on each tick**: the check-alerts task no
+  longer scans seven days of alert history for every alert on every tick — a
+  one-row lookup skips alerts already evaluated in the current window and gives a
+  non-grouped alert its previous state, and a grouped alert scans only a window
+  the size of its own interval. Deployments carrying a long alert history should
+  see each tick do noticeably less work.
+- **MCP query tools explain `hasToken()` separator errors**: a SQL filter calling
+  `hasToken()` with a needle containing `_`, `-`, `.`, `@`, `:` or a space fails
+  in ClickHouse with "Needle must not contain whitespace or separator
+  characters". The query tools now append a hint — reach for a Lucene term, or in
+  SQL `position()` for the exact term, with `hasAllTokens()` as an optional
+  text-index speed-up — and the `whereLanguage` description warns about it, so an
+  assistant can correct the query rather than relaying an opaque failure.
+- **Failed ClickHouse proxy requests are categorised in HyperDX's own
+  telemetry**: a request that fails through the ClickHouse proxy now carries an
+  `error_category` on its server span and on the `clickhouse_proxy.query` SLI,
+  including the errors ClickHouse writes after it has already returned a 200. The
+  span also records the upstream status, the ClickHouse error code and type, and
+  the body of upstream errors that carry no ClickHouse code, so proxy failures
+  can be told apart when you monitor your own deployment instead of arriving as
+  one undifferentiated error count.
+
+### 🐛 Bug Fixes
+
+- **Filters on native JSON column keys survive a second filter**: adding another
+  filter, or clicking "Load more" on a filter, no longer rewrites an earlier
+  filter on a key inside a native JSON column to `col['key']` — a form ClickHouse
+  rejects with `Illegal type Dynamic of argument of function in`, or
+  `First argument for function 'arrayElement' must be array, got 'JSON'` on older
+  versions.
+- **"Add to Filters" matches values inside JSON arrays**: filtering on a value in
+  an array in a native JSON column now uses 1-based array subscripts such as
+  `events[1]` rather than quoted keys such as `events.0`, so the filter matches
+  rows instead of silently returning none. Arrays inside a JSON string — a String
+  `Body` column, for example — are handled the same way.
+- **Changing a dashboard filter's type no longer blocks the save**: switching a
+  filter from "PromQL label values" to another type used to fail with "Select a
+  PromQL source", because the old type's validation still applied. The save now
+  goes through.
+- **An edited Order By on a chart table is the one that runs**: a chart in table
+  form now orders by the Order By you edited, instead of falling back to the last
+  column header you sorted by.
+- **Gauge and sum metric charts can be grouped by a time expression**: a table,
+  pie or bar chart on a gauge or sum metric grouped by an expression over the
+  time column, such as `toStartOfHour(TimeUnix)` or `toDate(TimeUnix)`, failed
+  with `Unknown identifier TimeUnix`, because the bucketed CTE the outer query
+  reads did not carry the time column. `TimeUnix` now resolves to each metric
+  bucket's start when the group-by references it, so the values match the same
+  chart without the time group-by.
+- **`min` and `max` on a time column return the real earliest and latest time**:
+  taking `min` or `max` of a Date, DateTime or DateTime64 column such as
+  `Timestamp` returned 0, because every aggregation cast its value to Float64
+  first. Tables, number tiles and the MCP `clickstack_table` tool now give you the
+  timestamp itself, while line, bar, pie and other charts, ratios, formulas and
+  number tiles with several series keep the numeric cast.
+- **`clickstack_search` returns the rows it found instead of timing out**: the
+  MCP search tool now scans newest-first over the same progressive time windows
+  as the search page, under a 25 second budget. When the budget runs out you get
+  the rows found so far plus a `partial` block — the range you asked for, the
+  range fully covered, and the window that was cut off — and a hint for the next
+  call, rather than a failure after 30 seconds.
+- **The same log line is no longer split into one pattern per day**: the MCP
+  `event_patterns` and `emerging_signals` tools, search denoise and the CLI now
+  mask the date part of a timestamp — weekday, day, month and year — to `<DATE>`
+  before mining, so a dated line recurring across days, months or years lands in
+  one template rather than appearing as one "new" pattern and one that has gone.
+  Times and ids are left unmasked and lines within a single day group as they did
+  before, except that klog lines with differing severity letters are no longer
+  merged, and the `event_patterns` drill-down still matches the events its
+  pattern describes. The web app's Event patterns view uses its own
+  configuration and is unchanged.
+
+### 📦 Build / Packaging
+
+- **Security fix in the collector's migration tool**: the migration tool now
+  builds against `clickhouse-go/v2` v2.51.0, which pulls in
+  `github.com/andybalholm/brotli` v1.2.7 and fixes GO-2026-6888
+  (CVE-2026-111497), a denial of service in the brotli decompressor.
+
+<!-- hyperdx-package-list -->
+
+### 📦 Package changelogs
+
+- `@hyperdx/api` 2.46.0 → 2.47.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/api/CHANGELOG.md#2470)
+- `@hyperdx/app` 2.46.0 → 2.47.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/app/CHANGELOG.md#2470)
+- `@hyperdx/cli` 0.9.1 → 0.9.2 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/cli/CHANGELOG.md#092)
+- `@hyperdx/common-utils` 0.36.0 → 0.36.1 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/common-utils/CHANGELOG.md#0361)
+- `@hyperdx/otel-collector` 2.46.0 → 2.47.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/otel-collector/CHANGELOG.md#2470)
+
+<!-- /hyperdx-package-list -->
+
+## v2.46.0 — 2026-11-18
+
+<!-- hyperdx-release-notes version=2.46.0 inputs=d9a37b017d91 -->
+
+**Data source variables and pattern filters**
+
+Dashboards can now take data source and connection variables, so a single
+dashboard can be pointed at a different source or ClickHouse connection — raw
+SQL tiles and SQL query filters included — instead of being duplicated once per
+source. Event Patterns gains "Filter for this pattern" and "Exclude this
+pattern" buttons, so you can narrow a search to a pattern — or hide it — across
+every event in the time range rather than the sampled rows alone. Ad hoc
+dashboard filters gain an `IN` operator and can now be created, read and updated
+through the external API and the MCP dashboard tools; note before upgrading that
+every ad hoc filter now broadcasts and its name is only an identifier, so a
+query that referred to it as a `$variable` no longer picks up its value. Log and
+trace sources can now carry an optional "Row key expression", so the side panel
+looks a row up using exactly the columns you nominate instead of guessing keys
+from table metadata, and one MCP tool is renamed:
+`clickstack_trace_top_time_consuming_operations` is now
+`clickstack_trace_top_time_consuming_ops`. The app and collector images also
+clear their critical CVEs, which drops the unused `goose` binary — a custom
+entrypoint that called it needs to call `migrate` instead — and the collector
+base moves up to v0.165.0, which changes the names of the Kubernetes attributes
+it emits.
+
+### 💥 Breaking Changes
+
+- **Ad hoc filters always broadcast, and are no longer `$variable`s**:
+  broadcasting is now always on for an ad hoc filter (`isBroadcastEnabled:
+  true`), so one that had it switched off now applies wherever its sources are
+  used, and the filter's name is only a unique identifier — it is no longer
+  declared as a `$variable`. Check whether a tile query or another filter on
+  your dashboards refers to an ad hoc filter by its `$name` before you upgrade,
+  because that reference no longer resolves to it.
+- **The MCP trace operations tool has a shorter name**:
+  `clickstack_trace_top_time_consuming_operations` is now
+  `clickstack_trace_top_time_consuming_ops`. The old name was the longest tool
+  name the server offered and exceeded the tool-name length limit some MCP
+  clients enforce, so anything calling the tool by its old name needs to switch
+  to the new one.
+- **`goose` is no longer in the app and collector images**: the unused `goose`
+  binary has been dropped as part of clearing the images' critical CVEs. A
+  custom entrypoint that called `goose` directly should call `migrate` with the
+  same schema directory instead, otherwise it will fail at startup with the
+  binary missing.
+- **`k8sattributes` emits the stable Kubernetes semantic conventions only**: pod,
+  node and namespace `labels.*` and `annotations.*` are now `label.*` and
+  `annotation.*`, and `container.image.tag` is now `container.image.tags`, so a
+  dashboard, alert or saved search that matches the old attribute names stops
+  matching once you upgrade the collector. Set
+  `OTEL_AGENT_FEATURE_GATE_ARG=--feature-gates=-processor.k8sattributes.DontEmitV0K8sConventions`
+  to keep emitting the legacy names alongside the new ones while you migrate.
+- **The OpAMP supervisor refuses to start with `reports_remote_config`**: the
+  custom OTel Collector base moves from contrib v0.155.0 (core 1.61.0) to
+  v0.165.0 (core 1.71.0), picking up upstream Go and dependency CVE fixes in the
+  collector and OpAMP supervisor binaries. A custom supervisor config that sets
+  `reports_remote_config` must drop it — the supervisor has rejected it since
+  v0.163.0, and `accepts_remote_config` now covers both.
+
+### ✨ New Features
+
+- **Data source variables on dashboards**: dashboards take a new data source
+  variable type that you can use in dashboard filters and tiles, and a tile or
+  filter can draw its source from that variable rather than a fixed one — so you
+  can repoint a whole dashboard at another source from its filter bar instead of
+  keeping a copy per source. Data source variables are supported through the
+  external API and MCP as well.
+- **Connection variables for raw SQL tiles and SQL query filters**: a connection
+  variable supplies the ClickHouse connection a raw SQL tile or SQL query filter
+  runs against, and can scope a data source variable to the sources belonging to
+  the chosen connection, so one dashboard can be run against a different
+  connection without editing every tile. Both kinds of variable accept a source
+  or connection name in place of an id, so a value set by hand — in a dashboard
+  URL, say — can name what it points at.
+- **Filter for or exclude a pattern from Event Patterns**: each row in Event
+  Patterns now has "Filter for this pattern" and "Exclude this pattern" buttons
+  on hover, and each adds a filter matching every event that fits the pattern in
+  the time range, not only the sampled rows, so the results table, histogram and
+  counts all update together. Exclusions stack and show as pills next to your
+  other filters, survive sidebar filter changes, and are kept in the URL and in
+  saved searches; a new include replaces the previous one, and switching source
+  removes pattern filters.
+- **Ad hoc dashboard filters through the API and MCP**: `/api/v2/dashboards` now
+  accepts and returns `ADHOC` filters — with SQL and PromQL source types, and
+  their `adhoc` entries in `savedFilterValues` — and
+  `clickstack_save_dashboard`, `clickstack_get_dashboard` and
+  `clickstack_patch_dashboard` handle the same filters and their saved
+  conditions, so an assistant can hand you a dashboard with its ad hoc filters
+  already in place. Each filter's sources must exist and be a kind its
+  `sourceType` supports. Over MCP, PromQL ad hoc filters are offered only while
+  PromQL is enabled and are otherwise hidden and kept as they are on update, and
+  a saved condition that names no ad hoc filter, or uses an operator its filter
+  can't apply, comes back as a warning.
+- **Row key expression on log and trace sources**: set an optional row key
+  expression on a source and the side panel's row lookup selects and filters on
+  only those columns, instead of detecting keys from table metadata. Leave it
+  empty and nothing changes — detection behaves exactly as it does today.
+- **Find settings and preferences from the Cmd+K menu**: the command menu now
+  lists team settings sections — sources, connections, team members, API keys,
+  MCP server, webhooks, query settings and more — and jumps straight to the
+  right tab and section. "Preferences" opens the preferences modal, and "Use
+  light mode", "Use dark mode" and "Use system color mode" switch the theme on
+  the spot.
+- **Keep several ClickStack MCP servers side by side**: `hdx mcp install
+  --name <server-name>` adds the MCP server under a name you choose, so
+  installing a second ClickStack instance no longer overwrites the first. When
+  your key belongs to more than one team, the installer asks which teams to add
+  a server for and adds one entry per team, and when it finds more than one
+  agent it asks which to set up.
+- **SQL query dashboard filters**: a dashboard filter can now take its values
+  from a ClickHouse SQL query — the filter editor offers a "SQL query values"
+  type with a connection, a SQL editor and a preview of the values, and the
+  dropdown lists the query's first column in the order it returns, up to 10,000
+  values, with the time macros and other filters' variables available inside the
+  query. The filter is variable-only, and a template that uses `$__sourceTable`
+  or `$__filters`, or whose macros and variable references can't expand, is
+  rejected when you save the dashboard — as is a filter pointing at a connection
+  that doesn't belong to your team. You can read and write it through the API,
+  external API and MCP as well, where MCP also warns about unknown variables and
+  source-only macros in the SQL.
+
+### 🔧 Improvements
+
+- **An `IN` operator for ad hoc filters, and a shorter filter input**: ad hoc
+  filters take an `IN` operator, and `IN` conditions on the same key are OR'd
+  into a single `IN (...)` condition for SQL, or one `=~"a|b"` matcher for
+  PromQL, so picking several values for one key reads as one condition rather
+  than a stack of them. The filter input collapses to three conditions behind a
+  "+N more" toggle, and you are warned when another ad hoc filter already
+  applies to the same sources.
+- **PromQL sources are named after the connection behind them**: a PromQL
+  source's type now reads "Time Series" when it queries a ClickHouse TimeSeries
+  table and "Prometheus" when it queries an external Prometheus API, and "Time
+  Series / Prometheus" where no connection is known yet — the source form before
+  you pick a connection, or a data source variable's kinds. The stored kind is
+  still `promql`, and the source that onboarding auto-detection and the local
+  dev defaults create is now named "Time Series" rather than "PromQL".
+- **Alert checks scale better with the number of alerts**: each alert is now
+  evaluated against only its own previous history, so a single check-alerts tick
+  no longer re-scans every alert's group history once per alert. Deployments
+  with many alerts should see noticeably lighter alert-checking work each tick.
+- **Dashboard tile alerts can check every minute**: the 1 minute interval is no
+  longer limited to development, so an alert on a dashboard tile can run at the
+  shortest interval in your own deployment.
+- **`clickstack_save_alert` handles notes and consecutive windows**: the MCP
+  tool now accepts `note` and `numConsecutiveWindows`, and an update that leaves
+  either field out keeps the stored value instead of clearing it. Send `null`
+  when you actually want to clear one.
+- **Claude Code and Codex commands are back in the MCP setup panel**: the setup
+  panel shows the Claude Code and Codex CLI commands again, alongside the
+  `hdx mcp install` command, so connecting one of those agents no longer needs
+  another CLI installed first.
+- **Bare-text search falls back to a log source's body expression**: when a log
+  source has no implicit search column set, bare-text MCP searches, pattern
+  filters, event deltas and alert alias queries now search the source's body
+  expression instead, so those features have something sensible to match on
+  without one configured.
+- **One pattern predicate behind the app and MCP**: `templateToRegex`,
+  `buildPatternPredicate` and a new, much shorter `buildCompactPatternPredicate`
+  now live in `@hyperdx/common-utils/dist/drain`, so the app's new pattern
+  filters and the MCP `clickstack_event_patterns` drill-down build their match
+  from one implementation — the compact form being short enough to carry in a
+  URL. `parsePatternPredicate` reads either form back into its value expression
+  and template, and new options match templates mined with extra delimiters or
+  by Python Drain3. The MCP drill-down snippet itself is unchanged.
+
+### 🐛 Bug Fixes
+
+- **Numeric range searches work on String attributes**: a range search with
+  numeric bounds on a String-typed field, such as
+  `LogAttributes.duration_ms:[10 TO 20]`, used to fail outright with "no
+  supertype for types String, UInt8". Those bounds now compare with
+  `toFloat64OrNull`, and values that aren't numbers simply don't match. `>`,
+  `<`, `>=` and `<=` still compare String fields as text, so reach for a range
+  such as `:[1000 TO *]` when you want a numeric comparison.
+- **Event Deltas no longer leaves a blank panel on an unsupported source**:
+  switching from a trace source in Event Deltas mode to a source that doesn't
+  support deltas, such as a log source, left the search panel empty. The view
+  now falls back to the results table and shows a notification telling you why.
+- **Time chart series keep their colour across refreshes**: a series no longer
+  changes colour when a chart reloads, because series are now ordered by name
+  instead of by the order ClickHouse returned them. A chart you are watching
+  stays readable from one refresh to the next.
+- **Stacked charts no longer repeat Y-axis labels**: stacked bar and stacked
+  line charts showed the same label twice when rounding collapsed two ticks onto
+  one value — an axis reading "0, 500, 1k, 2k, 2k" where 1.5k rounded up to 2k.
+  The ticks are now distinct.
+- **Typing in the source selector replaces the name you picked**: clicking the
+  source selector now selects its current label, so what you type replaces the
+  old name instead of landing in the middle of it.
+- **The team switcher and user preferences are reachable on a phone**: the app
+  shell and nav were sized with `100vh`, which on mobile browsers counts the
+  area behind the retractable toolbar, so the bottom of the nav sat off screen
+  with no way to scroll to it. Both now size to the small viewport, putting
+  those items back within reach.
+- **The organisation API keys empty state fills its section**: the "No
+  organization API keys yet" message now spans the full width of the team
+  settings section instead of sitting in a narrow column.
+
+### 📦 Build / Packaging
+
+- **Critical CVEs cleared from the app and collector images**: the collector
+  moves to Alpine 3.24 and gomplate v5, and the unused `goose` and `esbuild`
+  binaries are gone from the images, so neither image ships those critical CVEs
+  any more. See the breaking change above if a custom entrypoint of yours calls
+  `goose`.
+- **Vulnerable Node dependencies updated in the app image**: the Node packages
+  flagged as vulnerable in the app image — axios, the MCP SDK, express, js-yaml,
+  brace-expansion and others — have been updated. MCP tool validation errors
+  still name the field that failed under the new MCP SDK, and they list the
+  accepted values when a tile's `displayType` is wrong.
+- **`uuid` updated to 11.1.1 in the API**: the API now depends on `uuid` 11.1.1,
+  which carries the fix for GHSA-w5hq-g745-h8pq. No action is needed beyond
+  upgrading.
+
+<!-- hyperdx-package-list -->
+
+### 📦 Package changelogs
+
+- `@hyperdx/api` 2.45.0 → 2.46.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/api/CHANGELOG.md#2460)
+- `@hyperdx/app` 2.45.0 → 2.46.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/app/CHANGELOG.md#2460)
+- `@hyperdx/cli` 0.9.0 → 0.9.1 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/cli/CHANGELOG.md#091)
+- `@hyperdx/common-utils` 0.35.0 → 0.36.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/common-utils/CHANGELOG.md#0360)
+- `@hyperdx/otel-collector` 2.45.0 → 2.46.0 — [changelog](https://github.com/ClickHouse/ClickStack/blob/main/packages/otel-collector/CHANGELOG.md#2460)
+
+<!-- /hyperdx-package-list -->
+
 ## v2.45.0 — 2026-11-13
 
 <!-- hyperdx-release-notes version=2.45.0 inputs=8861d0a1698f -->

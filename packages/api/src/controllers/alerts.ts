@@ -1,4 +1,5 @@
 import {
+  configDependsOnReferenceVariable,
   displayTypeSupportsBuilderAlerts,
   displayTypeSupportsRawSqlAlerts,
   isFormulaSourceKind,
@@ -11,7 +12,7 @@ import {
 } from '@hyperdx/common-utils/dist/guards';
 import { isRangeThresholdType } from '@hyperdx/common-utils/dist/types';
 import { groupBy } from 'lodash';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { recordOnboardingTaskCompletion } from '@/controllers/user';
 import { normalizeId } from '@/db/ids';
@@ -100,7 +101,15 @@ export const validateAlertInput = async (
     }
 
     // The alert checker cannot evaluate these tiles, so the alert would never run.
-    if (tile.config != null && !savedChartConfigSupportsAlerts(tile.config)) {
+    if (
+      tile.config != null &&
+      !savedChartConfigSupportsAlerts(tile.config, dashboard.filters)
+    ) {
+      if (configDependsOnReferenceVariable(tile.config, dashboard.filters)) {
+        throw new Api400Error(
+          'Alerts are not supported on tiles that use a data source or connection variable',
+        );
+      }
       if (isPromqlSavedChartConfig(tile.config)) {
         throw new Api400Error('Alerts are not supported on PromQL tiles');
       }
@@ -328,6 +337,7 @@ export const makeAlert = (
 
     // Multi-window alerting
     numConsecutiveWindows: alert.numConsecutiveWindows ?? null,
+    renotifyIntervalMinutes: alert.renotifyIntervalMinutes ?? null,
   };
 };
 
@@ -394,6 +404,24 @@ export const getAlertById = async (
   teamId: ObjectId | string,
 ) => {
   return alertsRepo.findById(alertId, teamId);
+};
+
+export const silenceAlert = async (
+  alertId: ObjectId | string,
+  teamId: ObjectId | string,
+  userId: ObjectId,
+  until: Date,
+) => {
+  return alertsRepo.update(alertId, teamId, {
+    silenced: { by: userId, at: new Date(), until },
+  });
+};
+
+export const unsilenceAlert = async (
+  alertId: ObjectId | string,
+  teamId: ObjectId | string,
+) => {
+  return alertsRepo.update(alertId, teamId, { silenced: undefined });
 };
 
 export const getTeamDashboardAlertsByDashboardAndTile = async (
@@ -492,6 +520,11 @@ export function withDisplayRefs(alert: alertsRepo.AlertDoc) {
   // lookup of the SQLite parent rows.
   return { ...plain, savedSearch, dashboard };
 }
+
+/** Populate (and project) the search or dashboard reference of an alert document */
+export const populateAlertDisplayRefs = async (
+  alert: NonNullable<Awaited<ReturnType<typeof getAlertById>>>,
+) => withDisplayRefs(alert);
 
 /** Get alerts, with a populated (and projected) search or dashboard reference */
 export const getAlertsWithDisplayRefs = async (

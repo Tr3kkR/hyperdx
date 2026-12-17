@@ -16,7 +16,6 @@ import {
   isConfigTile,
   validateDashboardTiles,
 } from '@/routers/external-api/v2/utils/dashboards';
-import { getExternalCompatibleFilterValues } from '@/utils/externalApi';
 import type { ExternalDashboardTileWithId } from '@/utils/zod';
 import { externalDashboardTileSchemaWithId } from '@/utils/zod';
 
@@ -77,6 +76,11 @@ export function registerPatchDashboard({
       if ((tileId === undefined) !== (inputTile === undefined)) {
         return mcpUserError(
           'tileId and tile must both be provided or both omitted.',
+        );
+      }
+      if (inputTile?.id !== undefined && inputTile.id !== tileId) {
+        return mcpUserError(
+          `tile.id "${inputTile.id}" does not match tileId "${tileId}". A patch cannot change a tile's ID.`,
         );
       }
 
@@ -194,6 +198,7 @@ export function registerPatchDashboard({
           teamId,
           tiles: [mergedTile],
           existingTiles: existingDashboard.tiles ?? [],
+          existingFilters: existingDashboard.filters,
           containers: existingDashboard.containers ?? [],
         });
         if (validationError) {
@@ -244,6 +249,7 @@ export function registerPatchDashboard({
           teamId,
           internalTiles: patchedTileInDb,
           existingTileIds,
+          filters: updatedDashboard.filters,
         });
       }
 
@@ -256,11 +262,7 @@ export function registerPatchDashboard({
         name: updatedDashboard.name,
         tags: updatedDashboard.tags,
         ...(savedFilterValues !== undefined
-          ? {
-              savedFilterValues: getExternalCompatibleFilterValues(
-                updatedDashboard.savedFilterValues,
-              ),
-            }
+          ? { savedFilterValues: updatedDashboard.savedFilterValues ?? [] }
           : {}),
         ...(frontendUrl
           ? { url: `${frontendUrl}/dashboards/${updatedDashboard._id}` }

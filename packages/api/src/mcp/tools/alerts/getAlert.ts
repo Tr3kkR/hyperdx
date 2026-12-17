@@ -1,5 +1,5 @@
 import { type AlertInterval } from '@hyperdx/common-utils/dist/types';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import * as config from '@/config';
 import { getRecentAlertHistories } from '@/controllers/alertHistory';
@@ -12,6 +12,7 @@ import { mcpUserError, validateObjectId } from '@/mcp/utils/errors';
 import { AlertState } from '@/models/alert';
 import { translateAlertDocumentToExternalAlertWithChartConfig } from '@/routers/external-api/v2/utils/alertChartConfig';
 import { resolveAlertDisplayFields } from '@/utils/alerts';
+import { transformSilencedToExternalSilenced } from '@/utils/externalApi';
 
 export function registerGetAlert({
   context,
@@ -27,11 +28,16 @@ export function registerGetAlert({
       annotations: READ_ONLY_TOOL,
       description:
         'Without an ID: list all alerts as a high-level summary ' +
-        '(id, name, displayName, tags, state, source, interval). Optionally ' +
+        '(id, name, displayName, tags, state, source, interval, silenced when ' +
+        'set). Optionally ' +
         'filter by state ' +
         '(e.g. state="ALERT" for firing alerts). ' +
         'With an ID: get full alert detail including configuration, ' +
-        'displayName, tags, and recent evaluation history.',
+        'displayName, tags, silenced status, and recent evaluation history. ' +
+        'An alert is silenced only while silenced.until is in the future; ' +
+        'the field may remain after the silence expires. Use ' +
+        'clickstack_silence_alert / clickstack_unsilence_alert to mute or ' +
+        'unmute an alert.',
       inputSchema: z.object({
         id: z
           .string()
@@ -77,6 +83,7 @@ export function registerGetAlert({
             name: alert.name ?? undefined,
             displayName,
             tags,
+            silenced: transformSilencedToExternalSilenced(alert.silenced),
             state: alert.state,
             source: alert.source,
             interval: alert.interval,

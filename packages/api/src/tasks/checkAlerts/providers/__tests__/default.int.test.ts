@@ -1,15 +1,24 @@
 import { DisplayType } from '@hyperdx/common-utils/dist/types';
-import { ObjectId } from 'bson';
+import { fromAny } from '@total-typescript/shoehorn';
 
 import { createAlert } from '@/controllers/alerts';
 import { createTeam } from '@/controllers/team';
+import { newId } from '@/db/ids';
+import * as historiesRepo from '@/db/repos/alertHistories';
+import * as alertsRepo from '@/db/repos/alerts';
 import {
   getServer,
   makeAlertChartConfig,
   makeTile,
   RAW_SQL_ALERT_TEMPLATE,
 } from '@/fixtures';
-import { AlertSource, AlertThresholdType } from '@/models/alert';
+import { AlertSource, AlertState, AlertThresholdType } from '@/models/alert';
+import * as checkAlertTasks from '@/tasks/checkAlerts';
+import { getScheduledWindowStart } from '@/tasks/checkAlerts';
+import {
+  clearAlertEvaluators,
+  registerAlertEvaluator,
+} from '@/tasks/checkAlerts/evaluators';
 import {
   AlertProvider,
   AlertTaskType,
@@ -114,10 +123,10 @@ describe('DefaultAlertProvider', () => {
           interval: '5m',
           channel: {
             type: 'webhook',
-            webhookId: new ObjectId().toString(),
+            webhookId: newId(),
           },
         },
-        new ObjectId().toString(),
+        newId(),
       );
 
       const result = await provider.getAlertTasks();
@@ -184,10 +193,10 @@ describe('DefaultAlertProvider', () => {
           interval: '5m',
           channel: {
             type: 'webhook',
-            webhookId: new ObjectId().toString(),
+            webhookId: newId(),
           },
         },
-        new ObjectId().toString(),
+        newId(),
       );
 
       const result = await provider.getAlertTasks();
@@ -215,8 +224,8 @@ describe('DefaultAlertProvider', () => {
         expect(alertSource!.timestampValueExpression).toBe('timestamp');
 
         // Ensure it's a plain object, not a mongoose document
-        expect((alertSource as any).toObject).toBeUndefined(); // mongoose documents have toObject method
-        expect((alertSource as any).save).toBeUndefined(); // mongoose documents have save method
+        expect('toObject' in alertSource!).toBe(false); // mongoose documents have toObject method
+        expect('save' in alertSource!).toBe(false); // mongoose documents have save method
       }
     });
 
@@ -228,13 +237,13 @@ describe('DefaultAlertProvider', () => {
       await createAlertFixture({
         team: team._id,
         source: AlertSource.SAVED_SEARCH,
-        savedSearch: new ObjectId().toString(), // Non-existent ID
+        savedSearch: newId(), // Non-existent ID
         threshold: 10,
         thresholdType: AlertThresholdType.ABOVE,
         interval: '5m',
         channel: {
           type: 'webhook',
-          webhookId: new ObjectId().toString(),
+          webhookId: newId(),
         },
       });
 
@@ -253,7 +262,7 @@ describe('DefaultAlertProvider', () => {
         interval: '5m',
         channel: {
           type: 'webhook',
-          webhookId: new ObjectId().toString(),
+          webhookId: newId(),
         },
         // Missing source field
       });
@@ -309,10 +318,10 @@ describe('DefaultAlertProvider', () => {
           interval: '5m',
           channel: {
             type: 'webhook',
-            webhookId: new ObjectId().toString(),
+            webhookId: newId(),
           },
         },
-        new ObjectId().toString(),
+        newId(),
       );
 
       // Create tile and alert
@@ -338,10 +347,10 @@ describe('DefaultAlertProvider', () => {
           interval: '15m',
           channel: {
             type: 'webhook',
-            webhookId: new ObjectId().toString(),
+            webhookId: newId(),
           },
         },
-        new ObjectId().toString(),
+        newId(),
       );
 
       const result = await provider.getAlertTasks();
@@ -432,10 +441,10 @@ describe('DefaultAlertProvider', () => {
           interval: '5m',
           channel: {
             type: 'webhook',
-            webhookId: new ObjectId().toString(),
+            webhookId: newId(),
           },
         },
-        new ObjectId().toString(),
+        newId(),
       );
 
       await createAlert(
@@ -448,10 +457,10 @@ describe('DefaultAlertProvider', () => {
           interval: '15m',
           channel: {
             type: 'webhook',
-            webhookId: new ObjectId().toString(),
+            webhookId: newId(),
           },
         },
-        new ObjectId().toString(),
+        newId(),
       );
 
       const result = await provider.getAlertTasks();
@@ -474,14 +483,14 @@ describe('DefaultAlertProvider', () => {
       await createAlertFixture({
         team: team._id,
         source: AlertSource.TILE,
-        dashboard: new ObjectId().toString(), // Non-existent ID
+        dashboard: newId(), // Non-existent ID
         tileId: 'some-tile-id',
         threshold: 10,
         thresholdType: AlertThresholdType.ABOVE,
         interval: '5m',
         channel: {
           type: 'webhook',
-          webhookId: new ObjectId().toString(),
+          webhookId: newId(),
         },
       });
 
@@ -509,7 +518,7 @@ describe('DefaultAlertProvider', () => {
         interval: '5m',
         channel: {
           type: 'webhook',
-          webhookId: new ObjectId().toString(),
+          webhookId: newId(),
         },
       });
 
@@ -522,7 +531,7 @@ describe('DefaultAlertProvider', () => {
 
       const tile = makeTile({
         id: 'test-tile',
-        sourceId: new ObjectId().toString(), // Non-existent source
+        sourceId: newId(), // Non-existent source
       });
 
       const dashboard = await createDashboardFixture({
@@ -542,7 +551,7 @@ describe('DefaultAlertProvider', () => {
         interval: '5m',
         channel: {
           type: 'webhook',
-          webhookId: new ObjectId().toString(),
+          webhookId: newId(),
         },
       });
 
@@ -563,7 +572,7 @@ describe('DefaultAlertProvider', () => {
           tableName: 'logs',
         },
         timestampValueExpression: 'timestamp',
-        connection: new ObjectId().toString(), // Non-existent connection
+        connection: newId(), // Non-existent connection
       });
 
       const savedSearch = await createSavedSearchFixture({
@@ -587,7 +596,7 @@ describe('DefaultAlertProvider', () => {
         interval: '5m',
         channel: {
           type: 'webhook',
-          webhookId: new ObjectId().toString(),
+          webhookId: newId(),
         },
       });
 
@@ -601,13 +610,13 @@ describe('DefaultAlertProvider', () => {
       // Create alert with invalid source
       await createAlertFixture({
         team: team._id,
-        source: 'UNSUPPORTED_SOURCE' as any,
+        source: fromAny('UNSUPPORTED_SOURCE'),
         threshold: 10,
         thresholdType: AlertThresholdType.ABOVE,
         interval: '5m',
         channel: {
           type: 'webhook',
-          webhookId: new ObjectId().toString(),
+          webhookId: newId(),
         },
       });
 
@@ -663,10 +672,10 @@ describe('DefaultAlertProvider', () => {
           interval: '5m',
           channel: {
             type: 'webhook',
-            webhookId: new ObjectId().toString(),
+            webhookId: newId(),
           },
         },
-        new ObjectId().toString(),
+        newId(),
       );
 
       const result = await provider.getAlertTasks();
@@ -727,10 +736,10 @@ describe('DefaultAlertProvider', () => {
           interval: '5m',
           channel: {
             type: 'webhook',
-            webhookId: new ObjectId().toString(),
+            webhookId: newId(),
           },
         },
-        new ObjectId().toString(),
+        newId(),
       );
 
       const result = await provider.getAlertTasks();
@@ -739,6 +748,481 @@ describe('DefaultAlertProvider', () => {
       expect(result[0].conn.password).toBe('tile-secret-password-456');
       expect(result[0].conn.username).toBe('tile-user');
       expect(result[0].conn.host).toBe('http://localhost:8124');
+    });
+
+    describe('history fetch gating (HDX-4791)', () => {
+      afterEach(() => {
+        jest.restoreAllMocks();
+        clearAlertEvaluators();
+      });
+
+      // Alerts created by the helpers use interval '5m' with no schedule
+      // offset, matching processAlert's window computation.
+      const currentWindowStart = () =>
+        getScheduledWindowStart(new Date(), 5, 0);
+
+      it('skips the per-group history fetch and seeds a sentinel for alerts already evaluated in the current window', async () => {
+        const { alert } = await createValidSavedSearchAlert(
+          await createConnectionAndSource(),
+        );
+        // Use a 1d interval so the current window (start of the UTC day)
+        // cannot roll over mid-test.
+        alertsRepo.update(alert.id, alert.team, { interval: '1d' });
+        const windowStart = getScheduledWindowStart(new Date(), 1440, 0);
+        historiesRepo.create({
+          alert: alert._id,
+          createdAt: windowStart,
+          state: AlertState.ALERT,
+          group: 'group-a',
+        });
+
+        const latestSpy = jest.spyOn(historiesRepo, 'latestPerAlertGroup');
+        const groupedSpy = jest.spyOn(historiesRepo, 'groupedWindows');
+        const result = await provider.getAlertTasks();
+
+        // Only the gate lookup runs; the per-group scan and last-evaluation
+        // fetch never run for gated alerts.
+        expect(latestSpy).toHaveBeenCalledTimes(1);
+        expect(groupedSpy).not.toHaveBeenCalled();
+
+        expect(result).toHaveLength(1);
+        const details = result[0].alerts[0];
+        const sentinel = details.previousMap.get(alert.id);
+        expect(sentinel).toBeDefined();
+        expect(sentinel!.createdAt).toEqual(windowStart);
+        expect(sentinel!.state).toBe(AlertState.ALERT);
+      });
+
+      it('fetches full per-group history for grouped alerts that are due', async () => {
+        const { alert } = await createValidSavedSearchAlert(
+          await createConnectionAndSource(),
+          { groupBy: 'ServiceName' },
+        );
+        // Latest history is from a previous window -> the alert is due.
+        const previousWindowStart = new Date(
+          currentWindowStart().getTime() - 5 * 60_000,
+        );
+        historiesRepo.create({
+          alert: alert._id,
+          createdAt: previousWindowStart,
+          state: AlertState.ALERT,
+          group: 'group-a',
+        });
+        historiesRepo.create({
+          alert: alert._id,
+          createdAt: previousWindowStart,
+          state: AlertState.OK,
+          group: 'group-b',
+        });
+
+        const latestSpy = jest.spyOn(historiesRepo, 'latestPerAlertGroup');
+        const result = await provider.getAlertTasks();
+
+        expect(latestSpy).toHaveBeenCalledTimes(2);
+
+        expect(result).toHaveLength(1);
+        const details = result[0].alerts[0];
+        const groupA = details.previousMap.get(`${alert.id}||group-a`);
+        expect(groupA).toBeDefined();
+        expect(groupA!.state).toBe(AlertState.ALERT);
+        expect(groupA!.createdAt).toEqual(previousWindowStart);
+        expect(details.previousMap.get(`${alert.id}||group-b`)!.state).toBe(
+          AlertState.OK,
+        );
+      });
+
+      it('seeds non-grouped due alerts from the gate row without a range scan (HDX-4980)', async () => {
+        const { alert } = await createValidSavedSearchAlert(
+          await createConnectionAndSource(),
+        );
+        // Several previous windows of history; the newest row carries the
+        // state the previousMap must reflect.
+        const windowMs = 5 * 60_000;
+        const base = currentWindowStart().getTime();
+        historiesRepo.create({
+          alert: alert._id,
+          createdAt: new Date(base - 3 * windowMs),
+          state: AlertState.OK,
+          group: '',
+        });
+        historiesRepo.create({
+          alert: alert._id,
+          createdAt: new Date(base - 2 * windowMs),
+          state: AlertState.OK,
+          group: '',
+        });
+        const newest = historiesRepo.create({
+          alert: alert._id,
+          createdAt: new Date(base - windowMs),
+          state: AlertState.ALERT,
+          group: '',
+          fired: true,
+          lastNotifiedAt: new Date(base - 3 * windowMs),
+        });
+
+        const latestSpy = jest.spyOn(historiesRepo, 'latestPerAlertGroup');
+        const groupedSpy = jest.spyOn(historiesRepo, 'groupedWindows');
+        const result = await provider.getAlertTasks();
+
+        // The gate already fetched the latest row; a non-grouped alert must
+        // not pay for a second per-group scan.
+        expect(latestSpy).toHaveBeenCalledTimes(1);
+        expect(groupedSpy).not.toHaveBeenCalled();
+
+        expect(result).toHaveLength(1);
+        const details = result[0].alerts[0];
+        // Seeded entry is exactly what the legacy range scan would have
+        // reduced to: the newest row, including state and fired.
+        const previous = details.previousMap.get(alert.id);
+        expect(previous).toBeDefined();
+        expect(previous!.createdAt).toEqual(newest.createdAt);
+        expect(previous!.state).toBe(AlertState.ALERT);
+        expect(previous!.fired).toBe(true);
+        expect(previous!.lastNotifiedAt).toEqual(newest.lastNotifiedAt);
+      });
+
+      it('skips the per-group history fetch for alerts with no history at all', async () => {
+        const { alert } = await createValidSavedSearchAlert(
+          await createConnectionAndSource(),
+        );
+
+        const latestSpy = jest.spyOn(historiesRepo, 'latestPerAlertGroup');
+        const groupedSpy = jest.spyOn(historiesRepo, 'groupedWindows');
+        const result = await provider.getAlertTasks();
+
+        // No history exists, so only the gate lookup runs.
+        expect(latestSpy).toHaveBeenCalledTimes(1);
+        expect(groupedSpy).not.toHaveBeenCalled();
+
+        // The alert is still due and loaded, just with an empty previousMap.
+        expect(result).toHaveLength(1);
+        const details = result[0].alerts[0];
+        expect(details.alert.id).toBe(alert.id);
+        expect(details.previousMap.get(alert.id)).toBeUndefined();
+      });
+
+      it('skips a grouped alert already evaluated this window, from the sentinel alone', async () => {
+        const { alert } = await createValidSavedSearchAlert(
+          await createConnectionAndSource(),
+          { groupBy: 'ServiceName' },
+        );
+        // Use a 1d interval so the current window (start of the UTC day)
+        // cannot roll over mid-test.
+        alertsRepo.update(alert.id, alert.team, { interval: '1d' });
+        const windowStart = getScheduledWindowStart(new Date(), 1440, 0);
+        for (const group of ['ServiceName:a', 'ServiceName:b']) {
+          historiesRepo.create({
+            alert: alert._id,
+            createdAt: windowStart,
+            state: AlertState.ALERT,
+            group,
+            fired: true,
+          });
+        }
+
+        const [task] = checkAlertTasks.partitionPreviousMapsByAlert(
+          await provider.getAlertTasks(),
+        );
+        const details = task.alerts[0];
+        // No per-group rows were loaded, only the sentinel.
+        expect([...details.previousMap.keys()]).toEqual([alert.id]);
+
+        const clickhouseClient = await provider.getClickHouseClient(task.conn);
+        const querySpy = jest.spyOn(clickhouseClient, 'queryChartConfig');
+        await checkAlertTasks.processAlert(
+          task.now,
+          details,
+          clickhouseClient,
+          task.conn.id,
+          provider,
+          new Map(),
+        );
+
+        expect(querySpy).not.toHaveBeenCalled();
+        expect(historiesRepo.listByAlert(alert._id)).toHaveLength(2);
+      });
+
+      it('reads the last evaluation for a grouped alert whose latest rows are older than the scan window', async () => {
+        const { alert } = await createValidSavedSearchAlert(
+          await createConnectionAndSource(),
+          { groupBy: 'ServiceName' },
+        );
+        // 5m interval: the per-group scan covers 1 day, so a 2-day-old
+        // evaluation is outside it but inside the 7-day latest-row lookup.
+        const twoDaysAgo = new Date(
+          currentWindowStart().getTime() - 2 * 24 * 60 * 60_000,
+        );
+        historiesRepo.create({
+          alert: alert._id,
+          createdAt: twoDaysAgo,
+          state: AlertState.ALERT,
+          group: 'ServiceName:a',
+          fired: true,
+          lastNotifiedAt: twoDaysAgo,
+          groupValues: [{ key: 'ServiceName', value: 'a' }],
+        });
+        historiesRepo.create({
+          alert: alert._id,
+          createdAt: twoDaysAgo,
+          state: AlertState.OK,
+          group: 'ServiceName:b',
+        });
+        // An earlier evaluation and a failed one must not be picked up.
+        historiesRepo.create({
+          alert: alert._id,
+          createdAt: new Date(twoDaysAgo.getTime() - 5 * 60_000),
+          state: AlertState.ALERT,
+          group: 'ServiceName:c',
+        });
+        historiesRepo.create({
+          alert: alert._id,
+          createdAt: twoDaysAgo,
+          state: AlertState.ERROR,
+        });
+
+        const result = await provider.getAlertTasks();
+
+        expect(result).toHaveLength(1);
+        const { previousMap } = result[0].alerts[0];
+        expect([...previousMap.keys()].sort()).toEqual([
+          `${alert.id}||ServiceName:a`,
+          `${alert.id}||ServiceName:b`,
+        ]);
+        const groupA = previousMap.get(`${alert.id}||ServiceName:a`);
+        expect(groupA?.createdAt).toEqual(twoDaysAgo);
+        expect(groupA?.state).toBe(AlertState.ALERT);
+        expect(groupA?.fired).toBe(true);
+        expect(groupA?.lastNotifiedAt).toEqual(twoDaysAgo);
+        expect(groupA?.groupValues).toEqual([
+          { key: 'ServiceName', value: 'a' },
+        ]);
+        expect(previousMap.get(`${alert.id}||ServiceName:b`)?.state).toBe(
+          AlertState.OK,
+        );
+      });
+
+      it('reads only the last evaluation for a due grouped alert that a value of 0 does not breach', async () => {
+        const { alert } = await createValidSavedSearchAlert(
+          await createConnectionAndSource(),
+          { groupBy: 'ServiceName' },
+        );
+        const windowMs = 5 * 60_000;
+        const lastEvaluation = new Date(
+          currentWindowStart().getTime() - windowMs,
+        );
+        // Older evaluations: 'old' last reported OK, so it has no row in the
+        // last evaluation and no state worth keeping.
+        for (let i = 2; i <= 4; i++) {
+          historiesRepo.create({
+            alert: alert._id,
+            createdAt: new Date(lastEvaluation.getTime() - i * windowMs),
+            state: AlertState.OK,
+            group: 'old',
+          });
+        }
+        historiesRepo.create({
+          alert: alert._id,
+          createdAt: lastEvaluation,
+          state: AlertState.ALERT,
+          group: 'a',
+          fired: true,
+          includesFiringGroups: true,
+        });
+        historiesRepo.create({
+          alert: alert._id,
+          createdAt: lastEvaluation,
+          state: AlertState.OK,
+          group: 'b',
+          includesFiringGroups: true,
+        });
+
+        const latestSpy = jest.spyOn(historiesRepo, 'latestPerAlertGroup');
+        const groupedSpy = jest.spyOn(historiesRepo, 'groupedWindows');
+        const result = await provider.getAlertTasks();
+
+        // Only the gate lookup and one last-evaluation read: no lookback scan.
+        expect(latestSpy).toHaveBeenCalledTimes(1);
+        expect(groupedSpy).toHaveBeenCalledTimes(1);
+        expect(groupedSpy.mock.calls[0][0]).toMatchObject({
+          alert: alert.id,
+          from: lastEvaluation,
+          to: lastEvaluation,
+        });
+        const { previousMap } = result[0].alerts[0];
+        expect([...previousMap.keys()].sort()).toEqual([
+          `${alert.id}||a`,
+          `${alert.id}||b`,
+        ]);
+        const groupA = previousMap.get(`${alert.id}||a`);
+        expect(groupA?.state).toBe(AlertState.ALERT);
+        expect(groupA?.fired).toBe(true);
+      });
+
+      it.each([
+        [
+          'a value of 0 breaches',
+          { thresholdType: AlertThresholdType.BELOW, threshold: 1 },
+          undefined,
+        ],
+        [
+          'a registered evaluator handles',
+          { thresholdType: AlertThresholdType.ABOVE, threshold: 1 },
+          () => true,
+        ],
+        [
+          'throws in the evaluator lookup',
+          { thresholdType: AlertThresholdType.ABOVE, threshold: 1 },
+          () => {
+            throw new Error('evaluator lookup failed');
+          },
+        ],
+        [
+          'has a threshold that cannot be checked',
+          {
+            thresholdType: AlertThresholdType.BETWEEN,
+            thresholdMax: undefined,
+          },
+          undefined,
+        ],
+        [
+          'was last evaluated while a value of 0 breached (edited from BELOW 1)',
+          { thresholdType: AlertThresholdType.ABOVE, threshold: 1 },
+          undefined,
+        ],
+      ])(
+        'keeps the lookback scan for a grouped alert that %s',
+        async (_, threshold, appliesTo?: () => boolean) => {
+          const { alert } = await createValidSavedSearchAlert(
+            await createConnectionAndSource(),
+            { groupBy: 'ServiceName' },
+          );
+          alertsRepo.update(alert.id, alert.team, fromAny(threshold));
+          if (appliesTo) {
+            registerAlertEvaluator({
+              name: 'test',
+              appliesTo,
+              evaluate: async () => {},
+            });
+          }
+          const windowMs = 5 * 60_000;
+          const lastEvaluation = new Date(
+            currentWindowStart().getTime() - windowMs,
+          );
+          // 'gone' stopped reporting while in ALERT, and nothing guarantees
+          // an OK row for it in the last evaluation: only the scan finds it.
+          historiesRepo.create({
+            alert: alert._id,
+            createdAt: new Date(lastEvaluation.getTime() - 2 * windowMs),
+            state: AlertState.ALERT,
+            group: 'gone',
+            fired: true,
+          });
+          historiesRepo.create({
+            alert: alert._id,
+            createdAt: lastEvaluation,
+            state: AlertState.OK,
+            group: 'a',
+          });
+
+          const result = await provider.getAlertTasks();
+
+          const { previousMap } = result[0].alerts[0];
+          expect([...previousMap.keys()].sort()).toEqual([
+            `${alert.id}||a`,
+            `${alert.id}||gone`,
+          ]);
+          expect(previousMap.get(`${alert.id}||gone`)?.state).toBe(
+            AlertState.ALERT,
+          );
+        },
+      );
+
+      it('treats an alert as due when its window start cannot be computed', async () => {
+        const { alert } = await createValidSavedSearchAlert(
+          await createConnectionAndSource(),
+        );
+        // 1d interval and a row at the current window start: without the
+        // failure this alert would be skipped, with only a sentinel entry.
+        alertsRepo.update(alert.id, alert.team, { interval: '1d' });
+        historiesRepo.create({
+          alert: alert._id,
+          createdAt: getScheduledWindowStart(new Date(), 1440, 0),
+          state: AlertState.ALERT,
+          fired: true,
+        });
+        const windowStartSpy = jest
+          .spyOn(checkAlertTasks, 'getAlertWindowStart')
+          .mockImplementation(() => {
+            throw new Error('lookup failed');
+          });
+
+        const result = await provider.getAlertTasks();
+
+        expect(windowStartSpy).toHaveBeenCalled();
+        expect(result).toHaveLength(1);
+        // The sentinel carries no `fired`; the real previous row does.
+        const previous = result[0].alerts[0].previousMap.get(alert.id);
+        expect(previous?.state).toBe(AlertState.ALERT);
+        expect(previous?.fired).toBe(true);
+      });
+
+      let team: Awaited<ReturnType<typeof createTeam>>;
+
+      beforeEach(async () => {
+        team = await createTeam({ name: 'Test Team' });
+      });
+
+      const createConnectionAndSource = async () => {
+        const connection = await createConnectionFixture({
+          team: team._id,
+          name: 'Test Connection',
+          host: 'http://localhost:8123',
+          username: 'test',
+          password: 'test',
+        });
+        const source = await createSourceFixture({
+          team: team._id,
+          name: 'Test Source',
+          kind: 'log',
+          from: { databaseName: 'default', tableName: 'logs' },
+          timestampValueExpression: 'timestamp',
+          connection: connection._id,
+        });
+        return { connection, source };
+      };
+
+      const createValidSavedSearchAlert = async (
+        { source }: Awaited<ReturnType<typeof createConnectionAndSource>>,
+        { groupBy }: { groupBy?: string } = {},
+      ) => {
+        const savedSearch = await createSavedSearchFixture({
+          team: team._id,
+          name: 'Test Search',
+          select: 'message',
+          where: 'level: error',
+          whereLanguage: 'lucene',
+          orderBy: 'timestamp',
+          source: source._id,
+          tags: [],
+        });
+        const alert = await createAlert(
+          team._id,
+          {
+            source: AlertSource.SAVED_SEARCH,
+            savedSearchId: savedSearch._id.toString(),
+            threshold: 10,
+            thresholdType: AlertThresholdType.ABOVE,
+            interval: '5m',
+            ...(groupBy ? { groupBy } : {}),
+            channel: {
+              type: 'webhook',
+              webhookId: newId(),
+            },
+          },
+          newId(),
+        );
+        return { alert };
+      };
     });
 
     it('should process a single inline alert', async () => {
@@ -778,10 +1262,10 @@ describe('DefaultAlertProvider', () => {
           interval: '5m',
           channel: {
             type: 'webhook',
-            webhookId: new ObjectId().toString(),
+            webhookId: newId(),
           },
         },
-        new ObjectId().toString(),
+        newId(),
       );
 
       const result = await provider.getAlertTasks();
@@ -856,10 +1340,10 @@ describe('DefaultAlertProvider', () => {
           interval: '5m',
           channel: {
             type: 'webhook',
-            webhookId: new ObjectId().toString(),
+            webhookId: newId(),
           },
         },
-        new ObjectId().toString(),
+        newId(),
       );
 
       let result = await provider.getAlertTasks();
@@ -916,10 +1400,10 @@ describe('DefaultAlertProvider', () => {
           interval: '5m',
           channel: {
             type: 'webhook',
-            webhookId: new ObjectId().toString(),
+            webhookId: newId(),
           },
         },
-        new ObjectId().toString(),
+        newId(),
       );
 
       let result = await provider.getAlertTasks();
@@ -956,8 +1440,8 @@ describe('DefaultAlertProvider', () => {
     it('should handle different saved search IDs', () => {
       const customSavedSearch: any = {
         id: 'custom-search-123',
-        team: new ObjectId().toString(),
-        source: new ObjectId().toString(),
+        team: newId(),
+        source: newId(),
         select: 'Body',
         where: 'Body: "error"',
         whereLanguage: 'lucene',
@@ -1021,8 +1505,8 @@ describe('DefaultAlertProvider', () => {
     it('should handle saved search ID with special characters', () => {
       const specialSavedSearch: any = {
         id: 'search-with-special-chars-123_456',
-        team: new ObjectId().toString(),
-        source: new ObjectId().toString(),
+        team: newId(),
+        source: newId(),
         select: 'Body',
         where: 'Body: "error"',
         whereLanguage: 'lucene',

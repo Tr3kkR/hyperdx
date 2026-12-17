@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
-import { Badge, Separator } from '@clickhouse/click-ui';
+import { Badge, Separator, Title } from '@clickhouse/click-ui';
 import { SourceKind } from '@hyperdx/common-utils/dist/types';
 import {
   ActionIcon,
@@ -13,7 +13,6 @@ import {
   Loader,
   Stack,
   Text,
-  Title,
 } from '@mantine/core';
 import {
   IconAlertCircle,
@@ -30,7 +29,7 @@ import { IS_LOCAL_MODE } from '@/config';
 import { useConnections } from '@/connection';
 import { useSources } from '@/source';
 
-import { SOURCE_KIND_LABELS } from './SourceForm/constants';
+import { getSourceKindLabel } from './SourceForm/constants';
 import { TableSourceForm } from './SourceForm';
 
 import styles from './Sources.module.scss';
@@ -181,7 +180,7 @@ export function SourcesList({
         {isEmpty && !isCreatingSource && showEmptyState && (
           <Flex direction="column" align="center" py="xl" gap="sm">
             <IconStack size={32} color="var(--color-text-muted)" />
-            <Title size="sm" ta="center" c="var(--color-text-muted)">
+            <Title type="h3" size="sm" align="center" color="muted">
               No data sources configured yet.
             </Title>
             <Text size="xs" ta="center" c="var(--color-text-muted)">
@@ -210,7 +209,10 @@ export function SourcesList({
                 </Group>
                 <Text size={subtextSize} c="dimmed" mt={4}>
                   <Group gap="xs">
-                    {SOURCE_KIND_LABELS[s.kind]}
+                    {getSourceKindLabel(
+                      s.kind,
+                      connections?.find(c => c.id === s.connection),
+                    )}
                     {s.section && (
                       <Group gap={4}>
                         <IconFolder size={iconSize} />

@@ -39,7 +39,7 @@ function expiresAtFor(expiry: OrgApiKeyExpiry, now: number): Date | null {
 export async function createOrgApiKey(
   teamId: string | ObjectId,
   createdBy: string | ObjectId,
-  { description, expiry }: CreateOrgApiKeyRequest,
+  { description, expiry, allowedSurfaces }: CreateOrgApiKeyRequest,
 ) {
   const key = `${ORG_API_KEY_PREFIX}${crypto.randomBytes(32).toString('base64url')}`;
   // `.invalid` is reserved, so the email can never reach a real inbox.
@@ -50,6 +50,7 @@ export async function createOrgApiKey(
     accessKey: hashOrgApiKey(key),
     expiresAt: expiresAtFor(expiry, Date.now()),
     createdBy,
+    allowedSurfaces,
   });
   return { doc: withCreator(doc), key };
 }
@@ -121,6 +122,9 @@ export function formatOrgApiKey(doc: OrgApiKeyDoc): OrgApiKeyApiResponse {
     createdAt: doc.createdAt.toISOString(),
     expiresAt: doc.expiresAt?.toISOString() ?? null,
     lastUsedAt: doc.lastUsedAt?.toISOString() ?? null,
+    // null distinguishes unrestricted from a stored empty list, which denies
+    // every surface.
+    allowedSurfaces: doc.allowedSurfaces ? [...doc.allowedSurfaces] : null,
     createdBy: creator
       ? {
           id: creator._id,

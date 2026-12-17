@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unsafe-type-assertion -- SQLite rows are mapped from this repository's fixed columns. */
 import type { SavedSearchSchema } from '@hyperdx/common-utils/dist/types';
-import type { z } from 'zod';
+import type { z } from 'zod/v3';
 
 import { getDb, withTransaction } from '@/db';
 import { isId, newId, normalizeId } from '@/db/ids';
@@ -20,7 +20,7 @@ export type SavedSearchDoc = SavedSearchInput & {
 const spec = {
   virtuals: true,
   dates: ['createdAt', 'updatedAt'],
-  json: ['tags', 'filters'],
+  json: ['tags', 'filters', 'defaultTimeRange'],
 } as const;
 
 function fromRow(
@@ -97,8 +97,8 @@ export function create(
   getDb()
     .prepare(
       `INSERT INTO savedsearches
-    (id,team,name,"select","where",whereLanguage,orderBy,source,tags,filters,createdBy,updatedBy,createdAt,updatedAt)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    (id,team,name,"select","where",whereLanguage,orderBy,source,tags,filters,defaultTimeRange,createdBy,updatedBy,createdAt,updatedAt)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     )
     .run(
       normalizeId(id),
@@ -111,6 +111,9 @@ export function create(
       normalizeId(input.source),
       JSON.stringify(input.tags ?? []),
       JSON.stringify(input.filters ?? []),
+      input.defaultTimeRange == null
+        ? null
+        : JSON.stringify(input.defaultTimeRange),
       userId || input.createdBy
         ? normalizeId(userId ?? input.createdBy!)
         : null,
@@ -136,11 +139,12 @@ export function update(
     // so an omitted field keeps its stored value rather than being cleared.
     const keep = <K extends keyof SavedSearchInput>(key: K) =>
       input[key] === undefined ? existing[key] : input[key];
+    const defaultTimeRange = keep('defaultTimeRange');
     return fromRow(
       getDb()
         .prepare(
           `UPDATE savedsearches SET
-      name=?,"select"=?,"where"=?,whereLanguage=?,orderBy=?,source=?,tags=?,filters=?,updatedBy=?,updatedAt=?
+      name=?,"select"=?,"where"=?,whereLanguage=?,orderBy=?,source=?,tags=?,filters=?,defaultTimeRange=?,updatedBy=?,updatedAt=?
       WHERE id=? AND team=? RETURNING *`,
         )
         .get(
@@ -152,6 +156,7 @@ export function update(
           normalizeId(keep('source')),
           JSON.stringify(keep('tags') ?? []),
           JSON.stringify(keep('filters') ?? []),
+          defaultTimeRange == null ? null : JSON.stringify(defaultTimeRange),
           userId ? normalizeId(userId) : null,
           Date.now(),
           normalizeId(id),

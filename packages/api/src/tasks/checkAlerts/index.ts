@@ -29,16 +29,17 @@ import {
   isTimeSeriesDisplayType,
 } from '@hyperdx/common-utils/dist/core/utils';
 import { timeBucketByGranularity } from '@hyperdx/common-utils/dist/core/utils';
-import { getDashboardVariableDeclarations } from '@hyperdx/common-utils/dist/filters';
 import {
   isBuilderChartConfig,
   isPromqlSavedChartConfig,
   isRawSqlChartConfig,
   isRawSqlSavedChartConfig,
 } from '@hyperdx/common-utils/dist/guards';
+import { getEmptyDashboardVariables } from '@hyperdx/common-utils/dist/referenceVariables';
 import {
   ALERT_NOTIFICATION_TARGETS_LIMIT,
   AlertErrorType,
+  AlertInterval,
   AlertNotificationTargetTiming,
   AlertThresholdType,
   BuilderChartConfigWithOptDateRange,
@@ -102,9 +103,10 @@ import {
 } from '@/tasks/checkAlerts/template';
 import { handleSendGenericWebhook } from '@/tasks/checkAlerts/transports';
 import { tasksTracer } from '@/tasks/tracer';
-import { CheckAlertsTaskArgs, HdxTask } from '@/tasks/types';
+import { CheckAlertsTaskArgs, HdxTask, MappedOmit } from '@/tasks/types';
 import {
   calcAlertDateRange,
+  MAX_NUM_WINDOWS,
   roundDownToXMinutes,
   unflattenObject,
 } from '@/tasks/util';
@@ -147,7 +149,9 @@ const alertBatchFailuresCounter = getCounter('hyperdx.alerts.batch_failures', {
  * For saved search alerts, groupBy is on alert.groupBy.
  * For tile and inline alerts, groupBy is on the chart config.
  */
-export const alertHasGroupBy = (details: AlertDetails): boolean => {
+export const alertHasGroupBy = (
+  details: MappedOmit<AlertDetails, 'previousMap'>,
+): boolean => {
   // AlertChartConfig members are the tile config types minus the embedded
   // alert field, so they're assignable to SavedChartConfig (which the
   // chart-config guards narrow on).
@@ -186,6 +190,8 @@ export async function computeAliasWithClauses(
       source.kind === SourceKind.Log || source.kind === SourceKind.Trace
         ? source.implicitColumnExpression
         : undefined,
+    bodyExpression:
+      source.kind === SourceKind.Log ? source.bodyExpression : undefined,
     useTextIndexForImplicitColumn:
       source.kind === SourceKind.Log || source.kind === SourceKind.Trace
         ? source.useTextIndexForImplicitColumn
@@ -611,7 +617,10 @@ const getAlertKeyPrefix = (alertId: string): string => {
  * Uses || as delimiter since it's unlikely to appear in alert IDs (MongoDB ObjectIds)
  * or in typical group key values.
  */
-const computeHistoryMapKey = (alertId: string, groupKey: string): string => {
+export const computeHistoryMapKey = (
+  alertId: string,
+  groupKey: string,
+): string => {
   return groupKey ? `${getAlertKeyPrefix(alertId)}${groupKey}` : alertId;
 };
 
@@ -625,6 +634,48 @@ const extractGroupKeyFromMapKey = (mapKey: string, alertId: string): string => {
   return mapKey.startsWith(alertIdPrefix)
     ? mapKey.substring(alertIdPrefix.length)
     : '';
+};
+
+/**
+ * Give each alert a history map holding only its own entries. Providers may
+ * hand every alert one map shared across the tick, and every reader scans the
+ * map, so a shared map makes tick CPU grow with alerts times total groups.
+ */
+export const partitionPreviousMapsByAlert = (
+  alertTasks: AlertTask[],
+): AlertTask[] => {
+  const bucketsBySharedMap = new Map<
+    Map<string, AggregatedAlertHistory>,
+    Map<string, Map<string, AggregatedAlertHistory>>
+  >();
+  const getBuckets = (previousMap: Map<string, AggregatedAlertHistory>) => {
+    let buckets = bucketsBySharedMap.get(previousMap);
+    if (buckets == null) {
+      buckets = new Map();
+      for (const [key, history] of previousMap) {
+        const delimiterIndex = key.indexOf(ALERT_GROUP_DELIMITER);
+        const alertId =
+          delimiterIndex === -1 ? key : key.substring(0, delimiterIndex);
+        let bucket = buckets.get(alertId);
+        if (bucket == null) {
+          bucket = new Map();
+          buckets.set(alertId, bucket);
+        }
+        bucket.set(key, history);
+      }
+      bucketsBySharedMap.set(previousMap, buckets);
+    }
+    return buckets;
+  };
+
+  return alertTasks.map(task => ({
+    ...task,
+    alerts: task.alerts.map(details => ({
+      ...details,
+      previousMap:
+        getBuckets(details.previousMap).get(details.alert.id) ?? new Map(),
+    })),
+  }));
 };
 
 /** Determine if we should skip the alert check based on how recently it was last evaluated. */
@@ -838,12 +889,7 @@ const getChartConfigFromAlert = (
     });
   } else if (details.taskType === AlertTaskType.TILE) {
     // Substitute empty selections for each variable the dashboard defines
-    const variables = getDashboardVariableDeclarations(
-      details.dashboard.filters,
-    ).map(declaration => ({
-      ...declaration,
-      values: [],
-    }));
+    const variables = getEmptyDashboardVariables(details.dashboard.filters);
 
     const config = buildAlertChartConfigFromSavedConfig({
       alertId: alert.id,
@@ -1263,6 +1309,27 @@ export const processAlert = async (
       return histories.get(groupKey)!;
     };
 
+    // A breach that hasn't met numConsecutiveWindows yet. A group that already
+    // fired and hasn't resolved keeps fired and its last notification time: a
+    // missed evaluation (a failed query, a skipped tick) can drop it back to
+    // PENDING for a few windows, and that must not restart the re-notify
+    // interval. An OK row can still have fired set (a catch-up run that went
+    // OK while the group was still firing); that incident is over, so neither
+    // carries over.
+    const markPending = (history: IAlertHistory, groupKey: string) => {
+      const previous = previousMap.get(
+        computeHistoryMapKey(alert.id, groupKey),
+      );
+      history.state = AlertState.PENDING;
+      history.fired =
+        previous?.fired === true &&
+        (previous.state === AlertState.ALERT ||
+          previous.state === AlertState.PENDING);
+      if (history.fired) {
+        history.lastNotifiedAt = previous?.lastNotifiedAt;
+      }
+    };
+
     // The sample rows a saved-search body quotes depend on the window, not on
     // the group or the state, so every group notifying for one window shares a
     // fetch instead of repeating it. Backfilled buckets each notify for their
@@ -1293,7 +1360,7 @@ export const processAlert = async (
     // Resolves true when a dispatch was attempted (even if delivery later
     // fails — failures surface via executionErrors, mirroring the threshold
     // path which marks history.fired before dispatching), and false when the
-    // send was suppressed entirely (silenced).
+    // send was suppressed entirely (silenced, or inside the re-notify interval).
     const trySendNotification = async ({
       group,
       totalCount,
@@ -1313,6 +1380,20 @@ export const processAlert = async (
       // execution may still send a notification. Subsequent alert checks will
       // respect the silenced state. This trade-off maintains architectural
       // separation from direct database access.
+      // Opt-in re-notify interval: a group that was already firing (ALERT, or
+      // PENDING after it fired) carries its last notification time forward,
+      // silenced or not, so the previous evaluation is all this needs to read.
+      const renotifyMinutes =
+        state === AlertState.ALERT ? alert.renotifyIntervalMinutes : undefined;
+      if (renotifyMinutes) {
+        const previous = previousMap.get(computeHistoryMapKey(alert.id, group));
+        getOrCreateHistory(group).lastNotifiedAt =
+          previous?.state === AlertState.ALERT ||
+          (previous?.state === AlertState.PENDING && previous.fired === true)
+            ? previous.lastNotifiedAt
+            : undefined;
+      }
+
       if ((alert.silenced?.until?.getTime() ?? 0) > Date.now()) {
         alertEvaluationsCounter.add(1, { outcome: 'skipped_silenced' });
         logger.info(
@@ -1323,6 +1404,19 @@ export const processAlert = async (
           'Skipped firing alert due to silence',
         );
         return false;
+      }
+
+      if (renotifyMinutes) {
+        const history = getOrCreateHistory(group);
+        if (
+          history.lastNotifiedAt &&
+          nowInMinsRoundDown <
+            fns.addMinutes(history.lastNotifiedAt, renotifyMinutes)
+        ) {
+          alertEvaluationsCounter.add(1, { outcome: 'skipped_renotify' });
+          return false;
+        }
+        history.lastNotifiedAt = nowInMinsRoundDown;
       }
 
       alertEvaluationsCounter.add(1, {
@@ -1609,9 +1703,7 @@ export const processAlert = async (
             startTime: alertTimestamp,
           });
         } else {
-          history.state = AlertState.PENDING;
-          // Carry forward fired=true if a notification was previously sent and not yet resolved.
-          history.fired = previous?.fired === true;
+          markPending(history, '');
         }
       }
 
@@ -1687,11 +1779,7 @@ export const processAlert = async (
               startTime: bucketStart,
             });
           } else {
-            history.state = AlertState.PENDING;
-            // Carry forward fired=true if a notification was previously sent and not yet resolved.
-            history.fired =
-              previousMap.get(computeHistoryMapKey(alert.id, ''))?.fired ===
-              true;
+            markPending(history, '');
           }
         } else if (!hasGroupBy || !hasAlertsInPreviousMap) {
           // For grouped alerts, if there are alerts in the previous map,
@@ -1747,11 +1835,7 @@ export const processAlert = async (
               startTime: bucketStart,
             });
           } else {
-            history.state = AlertState.PENDING;
-            // Carry forward fired=true if a notification was previously sent and not yet resolved.
-            history.fired =
-              previousMap.get(computeHistoryMapKey(alert.id, groupKey))
-                ?.fired === true;
+            markPending(history, groupKey);
           }
         } else {
           // If the threshold is not met, reset the state to OK.
@@ -1799,6 +1883,14 @@ export const processAlert = async (
       getOrCreateHistory('');
     }
 
+    // The loop above gave every group that was still firing a row in this
+    // evaluation, so the next one can read only this evaluation.
+    if (hasGroupBy && !doesExceedThreshold(alert, 0)) {
+      for (const history of histories.values()) {
+        history.includesFiringGroups = true;
+      }
+    }
+
     // A resolve reads values only from a previous ALERT or PENDING row.
     for (const [groupKey, history] of histories.entries()) {
       if (
@@ -1818,7 +1910,8 @@ export const processAlert = async (
 
       const hitAlertThisRun = latestAlertContext.has(groupKey);
 
-      // If it hit ALERT during this run, send the notification (re-notifying every tick if it continuously breaches)
+      // If it hit ALERT during this run, send the notification (re-notifying every tick
+      // if it continuously breaches, unless renotifyIntervalMinutes spaces them out)
       if (hitAlertThisRun) {
         const context = latestAlertContext.get(groupKey);
         if (context) {
@@ -1906,53 +1999,142 @@ export const processAlert = async (
 export { handleSendGenericWebhook };
 
 export interface AggregatedAlertHistory {
+  /** The alert's ID (not the history document's own _id). */
   _id: string;
   createdAt: Date;
   state: AlertState;
   group?: string;
   fired?: boolean;
+  lastNotifiedAt?: Date;
   groupValues?: GroupValue[] | null;
 }
 
+// Floor/cap for the previous-history lookback window. The lookback only needs
+// to cover (a) the catch-up horizon (capped at MAX_NUM_WINDOWS windows — see
+// calcAlertDateRange) and (b) enough slack to auto-resolve groups whose last
+// history row predates a task outage. History rows are written every window
+// for every group present in the data, so anything beyond a couple of windows
+// exists purely for outage/stale-group coverage.
+const ALERT_HISTORY_MIN_LOOKBACK_MS = ms('1d');
+const ALERT_HISTORY_MAX_LOOKBACK_MS = ms('7d');
+// +2 windows of slack over the catch-up cap so a boundary window is never
+// clipped by the history lookback.
+const ALERT_HISTORY_LOOKBACK_WINDOWS = MAX_NUM_WINDOWS + 2;
+
 /**
- * Fetch the most recent AlertHistory value for each of the given alert IDs.
+ * Compute how far back to scan AlertHistory when loading previous per-group
+ * state for an alert, derived from the alert's evaluation interval.
+ *
+ * Bounding the scan keeps the SQLite index range over (alert, createdAt)
+ * tight so only the lookback window is examined.
+ */
+export const getAlertHistoryLookbackMs = (interval: AlertInterval): number => {
+  const windowMs = ms(interval);
+  return Math.min(
+    ALERT_HISTORY_MAX_LOOKBACK_MS,
+    Math.max(
+      ALERT_HISTORY_MIN_LOOKBACK_MS,
+      ALERT_HISTORY_LOOKBACK_WINDOWS * windowMs,
+    ),
+  );
+};
+
+/** Latest AlertHistory row per alert, minus the fat `lastValues` array. */
+export type LatestAlertHistory = Pick<
+  AggregatedAlertHistory,
+  'createdAt' | 'state' | 'group' | 'fired' | 'lastNotifiedAt'
+> &
+  Pick<IAlertHistory, 'includesFiringGroups'>;
+
+/**
+ * Fetch the single most recent AlertHistory row for each of the given alert
+ * IDs.
+ *
+ * loadAlerts uses the result to decide whether an alert was already evaluated
+ * in the current window — gating the heavier per-group fetch
+ * (getPreviousAlertHistories) to grouped alerts that are due; for non-grouped
+ * alerts this row is the previous state itself.
+ *
+ * @returns A map from alert ID to its latest history row, or null when the
+ *  alert has no history at all.
+ */
+export const getLatestAlertHistories = async (
+  alertIds: string[],
+  now: Date,
+  _sharedQueue?: PQueue,
+): Promise<Map<string, LatestAlertHistory | null>> => {
+  const lookbackDate = new Date(now.getTime() - ALERT_HISTORY_MAX_LOOKBACK_MS);
+  const rows = historiesRepo.latestPerAlertGroup(alertIds, now, lookbackDate);
+  const latestByAlert = new Map<string, LatestAlertHistory | null>(
+    alertIds.map(id => [id, null]),
+  );
+  for (const row of rows) {
+    const existing = latestByAlert.get(row.alert);
+    if (!existing || row.createdAt > existing.createdAt) {
+      latestByAlert.set(row.alert, {
+        createdAt: row.createdAt,
+        state: row.state,
+        group: row.group,
+        fired: row.fired,
+        lastNotifiedAt: row.lastNotifiedAt,
+        includesFiringGroups: row.includesFiringGroups,
+      });
+    }
+  }
+  return latestByAlert;
+};
+
+/**
+ * Fetch the most recent AlertHistory value for each of the given alerts.
  * For group-by alerts, returns the latest history for each group within each alert.
  *
- * A SQLite window function returns the newest successful evaluation per
- * (alert, group) in one indexed query.
+ * The lookback window is derived from each alert's interval (see
+ * getAlertHistoryLookbackMs).
  *
- * @param alertIds The list of alert IDs to query the latest history for.
+ * @param alerts The alerts (id + interval) to query the latest history for.
  * @param now The current date and time. AlertHistory documents that have a createdAt > now are ignored.
  * @returns A map from Alert IDs (or Alert ID + group) to their most recent AlertHistory.
  *  For non-grouped alerts, the key is just the alert ID.
  *  For grouped alerts, the key is "alertId||group" to track per-group state.
  */
 export const getPreviousAlertHistories = async (
-  alertIds: string[],
+  alerts: Array<Pick<IAlert, 'id' | 'interval'>>,
   now: Date,
-) => {
-  const lookbackDate = new Date(now.getTime() - ms('7d'));
-  const results = historiesRepo.latestPerAlertGroup(
-    alertIds,
-    now,
-    lookbackDate,
-  );
-  return new Map<string, AggregatedAlertHistory>(
-    results.map(history => {
+  _sharedQueue?: PQueue,
+): Promise<Map<string, AggregatedAlertHistory>> => {
+  const byLookback = new Map<number, string[]>();
+  for (const alert of alerts) {
+    const lookbackMs = getAlertHistoryLookbackMs(alert.interval);
+    const ids = byLookback.get(lookbackMs);
+    if (ids) {
+      ids.push(alert.id);
+    } else {
+      byLookback.set(lookbackMs, [alert.id]);
+    }
+  }
+
+  const merged = new Map<string, AggregatedAlertHistory>();
+  for (const [lookbackMs, alertIds] of byLookback) {
+    const lookbackDate = new Date(now.getTime() - lookbackMs);
+    const results = historiesRepo.latestPerAlertGroup(
+      alertIds,
+      now,
+      lookbackDate,
+    );
+    for (const history of results) {
       const key = computeHistoryMapKey(history.alert, history.group || '');
-      return [
-        key,
-        {
-          _id: history.alert,
-          createdAt: history.createdAt,
-          state: history.state,
-          group: history.group,
-          fired: history.fired,
-          groupValues: history.groupValues,
-        },
-      ];
-    }),
-  );
+      merged.set(key, {
+        _id: history.alert,
+        createdAt: history.createdAt,
+        state: history.state,
+        group: history.group,
+        fired: history.fired,
+        lastNotifiedAt: history.lastNotifiedAt,
+        groupValues: history.groupValues,
+      });
+    }
+  }
+  return merged;
 };
 
 /**
@@ -1972,6 +2154,7 @@ export const getPreviousAlertHistories = async (
 export const getConsecutiveWindowHistories = async (
   alerts: IAlert[],
   now: Date,
+  _sharedQueue?: PQueue,
 ): Promise<Map<string, AggregatedAlertHistory[]>> => {
   const map = new Map<string, AggregatedAlertHistory[]>();
 
@@ -2144,7 +2327,9 @@ export default class CheckAlertTask implements HdxTask {
       'finished provider initialization',
     );
 
-    const alertTasks = await this.provider.getAlertTasks();
+    const alertTasks = partitionPreviousMapsByAlert(
+      await this.provider.getAlertTasks(),
+    );
     const taskCount = alertTasks.length;
     logger.debug(
       {

@@ -4,6 +4,7 @@ import request, { SuperAgentTest } from 'supertest';
 
 import * as config from '@/config';
 import { getDb } from '@/db';
+import * as savedSearchesRepo from '@/db/repos/savedSearches';
 import type { TeamDoc as ITeam } from '@/db/repos/teams';
 import type { UserDoc as IUser } from '@/db/repos/users';
 import {
@@ -569,6 +570,52 @@ describe('External API v2 Saved Searches CRUD', () => {
             .get(savedSearchId) as { n: number }
         ).n,
       ).toBe(0);
+    });
+
+    it('should roll back dependent alert deletion if deleting the saved search fails', async () => {
+      // In SQLite, deleteSavedSearch runs inside a single transaction: if
+      // removing the saved search throws, deleting dependent alerts rolls back
+      // atomically so neither orphaned alerts nor partial deletion occurs.
+      const created = await authRequest('post', BASE_URL)
+        .send(savedSearchBody())
+        .expect(200);
+      const savedSearchId = created.body.data.id;
+
+      createAlertFixture({
+        team: team._id,
+        savedSearch: savedSearchId,
+        source: AlertSource.SAVED_SEARCH,
+        threshold: 1,
+        interval: '5m',
+        state: AlertState.OK,
+        channel: { type: null },
+      });
+
+      const consoleErrorSpy = jest
+        .spyOn(console, 'error')
+        .mockImplementation(() => {});
+      const deleteSpy = jest
+        .spyOn(savedSearchesRepo, 'remove')
+        .mockImplementationOnce(() => {
+          throw new Error('simulated remove failure');
+        });
+
+      try {
+        await authRequest('delete', `${BASE_URL}/${savedSearchId}`).expect(500);
+      } finally {
+        deleteSpy.mockRestore();
+        consoleErrorSpy.mockRestore();
+      }
+
+      // Transaction rolled back: both the dependent alert and saved search survive.
+      expect(
+        (
+          getDb()
+            .prepare('SELECT count(*) AS n FROM alerts WHERE savedSearch=?')
+            .get(savedSearchId) as { n: number }
+        ).n,
+      ).toBe(1);
+      expect(findSavedSearchFixture(savedSearchId)).not.toBeNull();
     });
   });
 });

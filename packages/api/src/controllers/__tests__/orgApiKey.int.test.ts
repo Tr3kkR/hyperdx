@@ -1,7 +1,9 @@
+import { CreateOrgApiKeyRequestSchema } from '@hyperdx/common-utils/dist/types';
 import { ObjectId } from 'bson';
 
 import {
   createOrgApiKey,
+  formatOrgApiKey,
   listOrgApiKeys,
   revokeOrgApiKey,
   touchOrgApiKeyLastUsed,
@@ -137,6 +139,55 @@ describe('orgApiKey controller', () => {
     const t6 = new Date(t0.getTime() + 6 * 60_000);
     touchOrgApiKeyLastUsed(fresh, t6);
     expect(await lastUsed()).toBe(t6.getTime());
+  });
+
+  describe('allowed surfaces', () => {
+    it('stores and returns the restricted surfaces', async () => {
+      const team = await createTeam({ name: 'A' });
+      const { doc } = await createOrgApiKey(team._id, creator, {
+        description: 'mcp only',
+        expiry: '30d',
+        allowedSurfaces: ['mcp'],
+      });
+
+      expect(doc.allowedSurfaces).toEqual(['mcp']);
+      expect(users.findById(doc._id)?.allowedSurfaces).toEqual(['mcp']);
+      expect(formatOrgApiKey(doc).allowedSurfaces).toEqual(['mcp']);
+    });
+
+    it('returns null for an unrestricted key', async () => {
+      const team = await createTeam({ name: 'A' });
+      const { doc } = await create(team._id);
+
+      expect(doc.allowedSurfaces).toBeUndefined();
+      expect(formatOrgApiKey(doc).allowedSurfaces).toBeNull();
+    });
+
+    it('returns a stored empty list instead of treating it as unrestricted', async () => {
+      const team = await createTeam({ name: 'A' });
+      const { doc } = await create(team._id);
+      users.update(doc._id, { allowedSurfaces: [] });
+
+      const stored = users.findById(doc._id);
+      expect(formatOrgApiKey(stored!).allowedSurfaces).toEqual([]);
+    });
+
+    it('rejects an empty list on create', () => {
+      const base = { description: 'terraform', expiry: '30d' };
+      expect(
+        CreateOrgApiKeyRequestSchema.safeParse({
+          ...base,
+          allowedSurfaces: [],
+        }).success,
+      ).toBe(false);
+      expect(
+        CreateOrgApiKeyRequestSchema.safeParse({
+          ...base,
+          allowedSurfaces: ['mcp'],
+        }).success,
+      ).toBe(true);
+      expect(CreateOrgApiKeyRequestSchema.safeParse(base).success).toBe(true);
+    });
   });
 
   describe('service accounts', () => {

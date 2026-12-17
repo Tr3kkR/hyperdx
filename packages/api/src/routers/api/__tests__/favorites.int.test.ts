@@ -1,6 +1,11 @@
 import { ObjectId } from 'bson';
 
 import { getLoggedInAgent, getServer } from '@/fixtures';
+import { FAVORITE_RESOURCE_TYPES } from '@/models/favorite';
+
+jest.mock('@/extensions/favorites', () => ({
+  extraFavoriteResourceTypes: ['widget'],
+}));
 
 describe('favorites router', () => {
   const server = getServer();
@@ -93,6 +98,20 @@ describe('favorites router', () => {
   it('removing non-existent favorite returns 204', async () => {
     const resourceId = new ObjectId().toString();
     await agent.delete(`/favorites/dashboard/${resourceId}`).expect(204);
+  });
+
+  it('accepts resource types added by extensions', async () => {
+    const resourceId = new ObjectId().toString();
+    await agent
+      .put('/favorites')
+      .send({ resourceType: 'widget', resourceId })
+      .expect(200);
+    await agent.delete(`/favorites/widget/${resourceId}`).expect(204);
+  });
+
+  it('includes resource types added by extensions in FAVORITE_RESOURCE_TYPES', () => {
+    expect(FAVORITE_RESOURCE_TYPES).toContain('widget');
+    expect(FAVORITE_RESOURCE_TYPES).not.toContain('invalid');
   });
 
   it('rejects invalid resourceType', async () => {

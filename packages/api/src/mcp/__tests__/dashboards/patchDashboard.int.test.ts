@@ -1,7 +1,12 @@
 import { MetricsDataType, SourceKind } from '@hyperdx/common-utils/dist/types';
 
+import * as dashboardsRepo from '@/db/repos/dashboards';
 import { DEFAULT_DATABASE, DEFAULT_METRICS_TABLE } from '@/fixtures';
-import { callTool, getFirstText } from '@/mcp/__tests__/mcpTestUtils';
+import {
+  callTool,
+  getFirstText,
+  getToolSchemaErrors,
+} from '@/mcp/__tests__/mcpTestUtils';
 import {
   createDashboardFixture,
   createSourceFixture,
@@ -448,7 +453,7 @@ describe('MCP Dashboard Tools - clickstack_patch_dashboard', () => {
     const dashboardId = created.id;
 
     // Snapshot the raw tiles from the DB before patching
-    const beforePatch = await findDashboardFixture(dashboardId);
+    const beforePatch = findDashboardFixture(dashboardId);
     const tilesBeforePatch = (beforePatch as any).tiles;
     const tileBBefore = tilesBeforePatch[1];
     const tileCBefore = tilesBeforePatch[2];
@@ -473,7 +478,7 @@ describe('MCP Dashboard Tools - clickstack_patch_dashboard', () => {
     expect(patchResult.isError).toBeFalsy();
 
     // Read raw DB tiles again; tiles B and C should be byte-identical
-    const afterPatch = await findDashboardFixture(dashboardId);
+    const afterPatch = findDashboardFixture(dashboardId);
     const tilesAfterPatch = (afterPatch as any).tiles;
 
     expect(tilesAfterPatch).toHaveLength(3);
@@ -655,6 +660,77 @@ describe('MCP Dashboard Tools - clickstack_patch_dashboard', () => {
     expect(tile.config.colorRules).toEqual([
       { operator: 'gte', value: 500, color: 'chart-error' },
     ]);
+  });
+
+  describe('tile from clickstack_get_dashboard_tile', () => {
+    const createDashboardWithTile = async () => {
+      const result = await callTool(ctx.client!, 'clickstack_save_dashboard', {
+        name: 'Tile round trip',
+        tiles: [
+          {
+            name: 'Original',
+            config: {
+              displayType: 'line',
+              sourceId: ctx.traceSource._id.toString(),
+              select: [{ aggFn: 'count' }],
+            },
+          },
+        ],
+      });
+      const created = JSON.parse(getFirstText(result));
+      return { dashboardId: created.id, tileId: created.tiles[0].id };
+    };
+    const getTile = async (dashboardId: string, tileId: string) =>
+      JSON.parse(
+        getFirstText(
+          await callTool(ctx.client!, 'clickstack_get_dashboard_tile', {
+            dashboardId,
+            tileId,
+          }),
+        ),
+      );
+
+    it('accepts the tile passed back unchanged', async () => {
+      const { dashboardId, tileId } = await createDashboardWithTile();
+      const fetched = await getTile(dashboardId, tileId);
+      const patchArgs = {
+        dashboardId,
+        tileId,
+        tile: { ...fetched, name: 'Renamed' },
+      };
+
+      expect(
+        await getToolSchemaErrors(
+          ctx.client!,
+          'clickstack_patch_dashboard',
+          patchArgs,
+        ),
+      ).toEqual([]);
+      const result = await callTool(
+        ctx.client!,
+        'clickstack_patch_dashboard',
+        patchArgs,
+      );
+      expect(result.isError).toBeFalsy();
+      expect(await getTile(dashboardId, tileId)).toEqual({
+        ...fetched,
+        name: 'Renamed',
+      });
+    });
+
+    it('rejects a tile id that does not match tileId', async () => {
+      const { dashboardId, tileId } = await createDashboardWithTile();
+      const fetched = await getTile(dashboardId, tileId);
+
+      const result = await callTool(ctx.client!, 'clickstack_patch_dashboard', {
+        dashboardId,
+        tileId,
+        tile: { ...fetched, id: 'other-tile' },
+      });
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain('does not match tileId');
+    });
   });
 
   it('should preserve raw SQL number tile colorRules across a get/patch round trip', async () => {
@@ -944,7 +1020,7 @@ describe('MCP Dashboard Tools - clickstack_patch_dashboard', () => {
       expect(patchResult.isError).toBeFalsy();
       const output = JSON.parse(getFirstText(patchResult));
       expect(output.patchedTile.name).toBe('Static SQL');
-      const dashboard = await findDashboardFixture(created.id);
+      const dashboard = findDashboardFixture(created.id);
       const persistedConfig = dashboard?.tiles?.[0]?.config as {
         sqlTemplate?: string;
       };
@@ -1400,6 +1476,88 @@ describe('MCP Dashboard Tools - clickstack_patch_dashboard', () => {
       const tile = JSON.parse(getFirstText(getResult));
       expect(tile.config.formulas).toEqual(formulas);
       expect(tile.config.showOperandSeries).toBe(false);
+    });
+  });
+
+  describe('reference variables', () => {
+    const createDashboard = () =>
+      createDashboardFixture({
+        name: 'Variable dashboard',
+        tiles: [
+          {
+            id: 'tile',
+            x: 0,
+            y: 0,
+            w: 6,
+            h: 3,
+            config: {
+              name: 'Tile',
+              source: ctx.traceSource._id.toString(),
+              displayType: 'line',
+              select: [{ aggFn: 'count', valueExpression: '' }],
+              where: '',
+            },
+          },
+        ],
+        filters: [
+          {
+            id: 'ds-filter',
+            type: 'DATA_SOURCE',
+            name: 'Traces source',
+            variableName: 'traces',
+            allowedSourceKinds: [SourceKind.Trace],
+            minSelections: 1,
+            maxSelections: 1,
+            isBroadcastEnabled: false,
+            isVariableEnabled: true,
+          },
+        ],
+        team: ctx.team._id,
+      });
+
+    const patchSource = (dashboardId: string, sourceId: string) =>
+      callTool(ctx.client!, 'clickstack_patch_dashboard', {
+        dashboardId,
+        tileId: 'tile',
+        tile: {
+          name: 'Tile',
+          config: {
+            displayType: 'line',
+            sourceId,
+            select: [{ aggFn: 'count' }],
+          },
+        },
+      });
+
+    it('patches a tile to read from a declared data source variable', async () => {
+      const dashboard = await createDashboard();
+
+      const result = await patchSource(dashboard._id.toString(), '$traces');
+
+      expect(result.isError).toBeFalsy();
+      const stored = findDashboardFixture(dashboard._id);
+      expect(stored?.tiles[0].config).toMatchObject({ source: '$traces' });
+    });
+
+    it('rejects a patch referencing an undeclared variable', async () => {
+      const dashboard = await createDashboard();
+
+      const result = await patchSource(dashboard._id.toString(), '$nope');
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain(
+        'does not name a data source variable',
+      );
+    });
+
+    it('accepts a patch that keeps a reference the dashboard no longer satisfies', async () => {
+      const dashboard = await createDashboard();
+      await patchSource(dashboard._id.toString(), '$traces');
+      dashboardsRepo.update(dashboard._id, ctx.team._id, { filters: [] });
+
+      const result = await patchSource(dashboard._id.toString(), '$traces');
+
+      expect(result.isError).toBeFalsy();
     });
   });
 });

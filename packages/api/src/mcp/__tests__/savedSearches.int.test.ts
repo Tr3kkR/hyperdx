@@ -2,6 +2,8 @@ import { SourceKind } from '@hyperdx/common-utils/dist/types';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 
 import * as config from '@/config';
+import { newId } from '@/db/ids';
+import * as Team from '@/db/repos/teams';
 import {
   DEFAULT_DATABASE,
   DEFAULT_TRACES_TABLE,
@@ -9,10 +11,13 @@ import {
   getServer,
 } from '@/fixtures';
 import { McpContext } from '@/mcp/tools/types';
+import { AlertSource, AlertState } from '@/models/alert';
 import {
+  createAlertFixture,
   createConnectionFixture,
   createSavedSearchFixture,
   createSourceFixture,
+  findAlertFixture,
   findSavedSearchFixture,
 } from '@/test/sqliteMetadata';
 
@@ -422,6 +427,96 @@ describe('MCP Saved Search Tools', () => {
         expect(result.isError).toBe(true);
         expect(getFirstText(result)).toContain('Invalid saved search ID');
       });
+    });
+  });
+
+  describe('clickstack_delete_saved_search', () => {
+    function createAlertFor(teamId: string, savedSearchId: string) {
+      return createAlertFixture({
+        team: teamId,
+        source: AlertSource.SAVED_SEARCH,
+        savedSearch: savedSearchId,
+        threshold: 1,
+        thresholdType: 'above',
+        interval: '5m',
+        channel: { type: 'webhook', webhookId: 'fake-webhook-id' },
+        state: AlertState.OK,
+      });
+    }
+
+    it('deletes the saved search and every attached alert', async () => {
+      const savedSearch = await createTestSavedSearch();
+      const otherSavedSearch = await createTestSavedSearch({ name: 'Keep' });
+      const attached = [
+        createAlertFor(team._id, savedSearch._id),
+        createAlertFor(team._id, savedSearch._id),
+      ];
+      const unrelated = createAlertFor(team._id, otherSavedSearch._id);
+
+      const result = await callTool(client, 'clickstack_delete_saved_search', {
+        id: savedSearch._id.toString(),
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(JSON.parse(getFirstText(result))).toEqual({
+        deleted: true,
+        id: savedSearch._id.toString(),
+        deletedAlertCount: 2,
+      });
+      expect(findSavedSearchFixture(savedSearch._id)).toBeNull();
+      expect(
+        attached.filter(a => findAlertFixture(a._id) != null),
+      ).toHaveLength(0);
+      expect(findSavedSearchFixture(otherSavedSearch._id)).not.toBeNull();
+      expect(findAlertFixture(unrelated._id)).not.toBeNull();
+    });
+
+    it('reports zero alerts when none are attached', async () => {
+      const savedSearch = await createTestSavedSearch();
+
+      const result = await callTool(client, 'clickstack_delete_saved_search', {
+        id: savedSearch._id.toString(),
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(JSON.parse(getFirstText(result)).deletedAlertCount).toBe(0);
+    });
+
+    it("does not touch another team's saved search or alerts", async () => {
+      const otherTeam = Team.create({ name: 'Other Team' });
+      const otherSavedSearch = createSavedSearchFixture({
+        team: otherTeam._id,
+        name: 'Other Team Search',
+        source: traceSource._id,
+      });
+      const otherAlert = createAlertFor(otherTeam._id, otherSavedSearch._id);
+
+      const result = await callTool(client, 'clickstack_delete_saved_search', {
+        id: otherSavedSearch._id.toString(),
+      });
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain('Saved search not found');
+      expect(findSavedSearchFixture(otherSavedSearch._id)).not.toBeNull();
+      expect(findAlertFixture(otherAlert._id)).not.toBeNull();
+    });
+
+    it('returns not found for an unknown id', async () => {
+      const result = await callTool(client, 'clickstack_delete_saved_search', {
+        id: newId(),
+      });
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain('Saved search not found');
+    });
+
+    it('rejects an invalid ObjectId', async () => {
+      const result = await callTool(client, 'clickstack_delete_saved_search', {
+        id: 'not-an-id',
+      });
+
+      expect(result.isError).toBe(true);
+      expect(getFirstText(result)).toContain('Invalid ObjectId');
     });
   });
 });

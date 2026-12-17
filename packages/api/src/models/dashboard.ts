@@ -1,5 +1,5 @@
 import { DashboardSchema } from '@hyperdx/common-utils/dist/types';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { ObjectId } from './ids';
 

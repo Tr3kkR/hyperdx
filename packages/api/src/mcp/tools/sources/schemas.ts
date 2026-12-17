@@ -2,7 +2,7 @@ import {
   PromqlSourceBackendSchema,
   SourceKind,
 } from '@hyperdx/common-utils/dist/types';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { sanitizeMetricTables } from './metricKinds';
 
@@ -41,13 +41,13 @@ const highlightedAttributeExpressionsSchema = () =>
       sqlExpression: z
         .string()
         .describe(
-          "ClickHouse SQL expression for the attribute, e.g. ResourceAttributes['http.host'].",
+          "ClickHouse SQL expression for the attribute, e.g. SpanAttributes['server.address'].",
         ),
       luceneExpression: z
         .string()
         .optional()
         .describe(
-          'Lucene version of sqlExpression, e.g. ResourceAttributes.http.host. ' +
+          'Lucene version of sqlExpression, e.g. SpanAttributes.server.address. ' +
             'When set, it is used when searching for this attribute value.',
         ),
       alias: z
@@ -254,6 +254,15 @@ const mcpSaveSourceSchema = z.object({
         'targets, used instead of SELECT * when fetching full rows. Column ' +
         'names only, no expressions or aliases. Omit to select all columns.',
     ),
+  rowKeyExpression: z
+    .string()
+    .optional()
+    .describe(
+      'Log and trace sources. Comma-separated expressions that together ' +
+        'identify one row, e.g. the partition key, primary key, _block_number ' +
+        'and _block_offset. When set, the row side panel looks rows up by ' +
+        'these only. Omit to detect keys from table metadata.',
+    ),
   orderByExpression: z
     .string()
     .optional()
@@ -429,6 +438,16 @@ const mcpSaveSourceSchema = z.object({
         'replays. Get IDs from clickstack_list_sources.',
     ),
 
+  // ── Session ──
+  disableReplayVirtualDom: z
+    .boolean()
+    .optional()
+    .describe(
+      'Session sources. When true, the replay player applies skipped events ' +
+        'directly to the page when seeking forward instead of through ' +
+        "rrweb's virtual DOM. Long jumps may be slower. Defaults to false.",
+    ),
+
   // ── Metric ──
   metricTables: metricTablesSchema.optional(),
   minAutoGranularity: z
@@ -465,6 +484,26 @@ const mcpSaveSourceSchema = z.object({
     .describe(
       'Log and trace sources. Rollup tables used for fast field discovery and ' +
         'value autocomplete in filters and search suggestions.',
+    ),
+  mapKeyIndexMaxParts: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe(
+      'Log and trace sources. How many data parts are read from text indexes ' +
+        'to discover attribute keys and filter values, chosen by ' +
+        'mapKeyIndexPartSelection. Raise it if keys or values are missing from ' +
+        'filters; lower it if they load slowly. Omit for the default of 20.',
+    ),
+  mapKeyIndexPartSelection: z
+    .enum(['median', 'smallest', 'largest'])
+    .optional()
+    .describe(
+      'Log and trace sources. Which data parts, by row count, are read from ' +
+        'text indexes for attribute keys and filter values: "median" (used when unset) ' +
+        'balances coverage and cost, "smallest" reads the newest unmerged ' +
+        'parts, "largest" reads the most merged data.',
     ),
 });
 

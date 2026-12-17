@@ -1,4 +1,7 @@
-import type { OnboardingTaskId } from '@hyperdx/common-utils/dist/types';
+import type {
+  OnboardingTaskId,
+  OrgApiKeySurface,
+} from '@hyperdx/common-utils/dist/types';
 import { isPersistableUserId as isPersistableUserIdHex } from '@hyperdx/common-utils/dist/types';
 import crypto from 'crypto';
 import { v4 as uuidv4 } from 'uuid';
@@ -51,6 +54,7 @@ export function createVirtualUser({
   email: string;
   expiresAt?: Date | null;
   createdBy?: string | ObjectId;
+  allowedSurfaces?: OrgApiKeySurface[];
 }) {
   return users.create({
     ...fields,

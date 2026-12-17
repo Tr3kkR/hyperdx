@@ -18,6 +18,7 @@ import {
 import {
   createConnectionFixture,
   createSourceFixture,
+  deleteSourceFixture,
   findSourceFixture,
 } from '@/test/sqliteMetadata';
 
@@ -543,6 +544,35 @@ describe('External API v2 Sources CRUD', () => {
         .get(logSource._id) as { createdAt: number; connection: string };
       expect(new Date(raw.createdAt)).toEqual(originalCreatedAt);
       expect(raw.connection).toBe(connection._id);
+    });
+
+    it('should return 404 on a kind change when the source is deleted concurrently', async () => {
+      const logSource = createSourceFixture({
+        ...logSourceBody(),
+        team: team._id,
+      });
+
+      // Simulate a concurrent delete landing between the controller's findById
+      // and sources.replace in the kind-change path: replace sees the row is
+      // gone and returns null, so the controller must report 404 rather than
+      // writing back a phantom row.
+      const spy = jest
+        .spyOn(sourcesRepo, 'findById')
+        .mockImplementationOnce(() => {
+          deleteSourceFixture(logSource._id);
+          return logSource;
+        });
+
+      try {
+        await authRequest('put', `${BASE_URL}/${logSource._id}`)
+          .send({ ...traceSourceBody(), name: 'Now A Trace Source' })
+          .expect(404);
+      } finally {
+        spy.mockRestore();
+      }
+
+      // No phantom row was written back.
+      expect(findSourceFixture(logSource._id)).toBeNull();
     });
   });
 

@@ -4,7 +4,6 @@ import type { NextFunction, Request, Response } from 'express';
 import { serializeError } from 'serialize-error';
 
 import * as config from '@/config';
-import { touchOrgApiKeyLastUsed } from '@/controllers/orgApiKey';
 import { LOCAL_APP_TEAM_ID } from '@/controllers/team';
 import { findUserByAccessKey, ORG_API_KEY_PREFIX } from '@/controllers/user';
 import type { UserDoc } from '@/db/repos/users';
@@ -110,9 +109,6 @@ export async function validateUserAccessKey(
     }
 
     req.user = user;
-    if (user.isVirtual) {
-      touchOrgApiKeyLastUsed(user);
-    }
 
     // Attribute access-key authenticated requests (external API v2 + MCP HTTP)
     // with team/user context so their traces are searchable during incidents.

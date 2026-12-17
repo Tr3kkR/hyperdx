@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unsafe-type-assertion -- SQLite rows are mapped from this repository's fixed columns. */
 import type { DashboardWithoutIdSchema } from '@hyperdx/common-utils/dist/types';
-import type { z } from 'zod';
+import type { z } from 'zod/v3';
 
 import { getDb, withTransaction } from '@/db';
 import { isId, newId, normalizeId } from '@/db/ids';

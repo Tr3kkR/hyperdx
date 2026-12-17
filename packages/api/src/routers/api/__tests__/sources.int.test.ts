@@ -4,6 +4,7 @@ import {
   type TSourceNoId,
   UseTextIndex,
 } from '@hyperdx/common-utils/dist/types';
+import { fromAny } from '@total-typescript/shoehorn';
 import { ObjectId } from 'bson';
 import express from 'express';
 import request from 'supertest';
@@ -61,7 +62,19 @@ const MOCK_PROMQL_SOURCE: Omit<Extract<TSource, { kind: 'promql' }>, 'id'> = {
   timestampValueExpression: 'timestamp',
 };
 
-const createTestConnection = (team: ObjectId, id: string) =>
+const MOCK_SESSION_SOURCE: Omit<Extract<TSource, { kind: 'session' }>, 'id'> = {
+  kind: SourceKind.Session,
+  name: 'Test Session Source',
+  connection: MOCK_SOURCE.connection,
+  from: {
+    databaseName: 'test_db',
+    tableName: 'hyperdx_sessions',
+  },
+  timestampValueExpression: 'TimestampTime',
+  traceSourceId: new ObjectId().toString(),
+};
+
+const createTestConnection = (team: ObjectId | string, id: string) =>
   connectionsRepo.create(String(team), {
     _id: id,
     name: 'Test Connection',
@@ -1023,6 +1036,54 @@ describe('sources router', () => {
     });
   });
 
+  describe('disableReplayVirtualDom on a session source', () => {
+    it('POST / - creates a session source with disableReplayVirtualDom and it round-trips', async () => {
+      const { agent } = await getLoggedInAgent(server);
+
+      const response = await agent
+        .post('/sources')
+        .send({ ...MOCK_SESSION_SOURCE, disableReplayVirtualDom: true })
+        .expect(200);
+
+      expect(response.body.disableReplayVirtualDom).toBe(true);
+      const sources = sourcesRepo.list();
+      expect(sources).toHaveLength(1);
+      expect(sources[0]).toHaveProperty('disableReplayVirtualDom', true);
+    });
+
+    it('PUT /:id - turns disableReplayVirtualDom off', async () => {
+      const { agent, team } = await getLoggedInAgent(server);
+      const sessionSource = createSourceFixture({
+        ...MOCK_SESSION_SOURCE,
+        disableReplayVirtualDom: true,
+        team: team._id,
+      });
+
+      await agent
+        .put(`/sources/${sessionSource._id}`)
+        .send({
+          id: sessionSource._id.toString(),
+          ...MOCK_SESSION_SOURCE,
+          disableReplayVirtualDom: false,
+        })
+        .expect(200);
+
+      const updatedSource = findSourceFixture(sessionSource._id);
+      expect(updatedSource).toHaveProperty('disableReplayVirtualDom', false);
+    });
+
+    it('POST / - rejects a non-boolean disableReplayVirtualDom', async () => {
+      const { agent } = await getLoggedInAgent(server);
+
+      await agent
+        .post('/sources')
+        .send({ ...MOCK_SESSION_SOURCE, disableReplayVirtualDom: 'yes' })
+        .expect(400);
+
+      expect(sourcesRepo.list()).toHaveLength(0);
+    });
+  });
+
   it('DELETE /:id - deletes a source', async () => {
     const { agent, team } = await getLoggedInAgent(server);
 
@@ -1063,11 +1124,11 @@ describe('sources router', () => {
       const app = express();
       app.use(express.json());
       app.use((req, _res, next) => {
-        req.user = {
+        req.user = fromAny({
           _id: '_local_user_',
           email: 'local-user@hyperdx.io',
           team: LOCAL_APP_TEAM_ID,
-        } as unknown as Express.User;
+        });
         next();
       });
       app.use('/sources', sourcesRouter);
@@ -1414,6 +1475,81 @@ describe('sources router', () => {
 
       const sources = await sourcesRepo.list();
       expect(sources).toHaveLength(0);
+    });
+  });
+
+  describe('mapKeyIndexMaxParts field', () => {
+    it('POST / - persists mapKeyIndexMaxParts and PUT /:id updates it', async () => {
+      const { agent } = await getLoggedInAgent(server);
+
+      const created = await agent
+        .post('/sources')
+        .send({ ...MOCK_SOURCE, mapKeyIndexMaxParts: 50 })
+        .expect(200);
+      expect(created.body.mapKeyIndexMaxParts).toBe(50);
+
+      await agent
+        .put(`/sources/${created.body.id}`)
+        .send({ ...MOCK_SOURCE, id: created.body.id, mapKeyIndexMaxParts: 5 })
+        .expect(200);
+
+      const updated = findSourceFixture(created.body.id);
+      if (updated?.kind !== SourceKind.Log) {
+        throw new Error(`expected Log source, got ${updated?.kind}`);
+      }
+      expect(updated.mapKeyIndexMaxParts).toBe(5);
+    });
+
+    it.each([0, 2.5, -1])(
+      'POST / - rejects mapKeyIndexMaxParts %s',
+      async mapKeyIndexMaxParts => {
+        const { agent } = await getLoggedInAgent(server);
+
+        await agent
+          .post('/sources')
+          .send({ ...MOCK_SOURCE, mapKeyIndexMaxParts })
+          .expect(400);
+
+        expect(sourcesRepo.list()).toHaveLength(0);
+      },
+    );
+  });
+
+  describe('mapKeyIndexPartSelection field', () => {
+    it('POST / - persists mapKeyIndexPartSelection and PUT /:id updates it', async () => {
+      const { agent } = await getLoggedInAgent(server);
+
+      const created = await agent
+        .post('/sources')
+        .send({ ...MOCK_SOURCE, mapKeyIndexPartSelection: 'largest' })
+        .expect(200);
+      expect(created.body.mapKeyIndexPartSelection).toBe('largest');
+
+      await agent
+        .put(`/sources/${created.body.id}`)
+        .send({
+          ...MOCK_SOURCE,
+          id: created.body.id,
+          mapKeyIndexPartSelection: 'smallest',
+        })
+        .expect(200);
+
+      const updated = findSourceFixture(created.body.id);
+      if (updated?.kind !== SourceKind.Log) {
+        throw new Error(`expected Log source, got ${updated?.kind}`);
+      }
+      expect(updated.mapKeyIndexPartSelection).toBe('smallest');
+    });
+
+    it('POST / - rejects an unknown mapKeyIndexPartSelection', async () => {
+      const { agent } = await getLoggedInAgent(server);
+
+      await agent
+        .post('/sources')
+        .send({ ...MOCK_SOURCE, mapKeyIndexPartSelection: 'random' })
+        .expect(400);
+
+      expect(sourcesRepo.list()).toHaveLength(0);
     });
   });
 });

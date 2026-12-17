@@ -8,7 +8,7 @@ import type {
 import { AlertThresholdType } from '@hyperdx/common-utils/dist/types';
 import express from 'express';
 import ms from 'ms';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { validateRequest } from 'zod-express-middleware';
 
 import { createWebhook, deleteWebhook } from '@/controllers/webhook';

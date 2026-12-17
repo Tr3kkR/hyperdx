@@ -1,7 +1,7 @@
 import type { InstallationApiResponse } from '@hyperdx/common-utils/dist/types';
 import express from 'express';
 import { serializeError } from 'serialize-error';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { validateRequest } from 'zod-express-middleware';
 
 import * as config from '@/config';
@@ -12,6 +12,11 @@ import * as teamInvites from '@/db/repos/teamInvites';
 import * as teams from '@/db/repos/teams';
 import * as users from '@/db/repos/users';
 import { handleAuthError, redirectToDashboard } from '@/middleware/auth';
+import { parsePublicBody } from '@/middleware/bodyParser';
+import {
+  loginRateLimiter,
+  markRejectedLogin,
+} from '@/middleware/loginRateLimiter';
 import { setupTeamDefaults } from '@/setupDefaults';
 import logger from '@/utils/logger';
 import passport from '@/utils/passport';
@@ -72,16 +77,20 @@ router.get('/installation', async (_, res: InstallationEspRes, next) => {
 
 router.post(
   '/login/password',
+  parsePublicBody,
+  loginRateLimiter,
   passport.authenticate('local', {
     failWithError: true,
     failureMessage: true,
   }),
   redirectToDashboard,
+  markRejectedLogin,
   handleAuthError,
 );
 
 router.post(
   '/register/password',
+  parsePublicBody,
   validateRequest({ body: registrationSchema }),
   async (req, res, next) => {
     try {
@@ -148,7 +157,7 @@ router.get('/logout', (req, res, next) => {
 });
 
 // TODO: rename this ?
-router.post('/team/setup/:token', async (req, res, next) => {
+router.post('/team/setup/:token', parsePublicBody, async (req, res, next) => {
   try {
     const { password } = req.body;
     const { token } = req.params;

@@ -2,6 +2,7 @@
 import {
   type OnboardingData,
   type OnboardingTaskId,
+  type OrgApiKeySurface,
 } from '@hyperdx/common-utils/dist/types';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -32,15 +33,17 @@ export type UserDoc = {
   lastUsedAt?: Date;
   revokedAt?: Date;
   createdBy?: string;
+  // Absent (NULL in SQLite) means every surface; a list means only those surfaces.
+  allowedSurfaces?: OrgApiKeySurface[];
 };
 
 const spec = {
-  json: ['onboardingData'],
+  json: ['onboardingData', 'allowedSurfaces'],
   dates: ['createdAt', 'updatedAt', 'expiresAt', 'lastUsedAt', 'revokedAt'],
   booleans: ['isVirtual'],
 } as const;
 const publicColumns =
-  'id,name,email,team,accessKey,onboardingData,isVirtual,expiresAt,lastUsedAt,revokedAt,createdBy,createdAt,updatedAt';
+  'id,name,email,team,accessKey,onboardingData,isVirtual,expiresAt,lastUsedAt,revokedAt,createdBy,allowedSurfaces,createdAt,updatedAt';
 
 // Virtual users with no createdBy (such as EE's role and CHC actor accounts)
 // are not org keys, so they never authenticate as one or show up in key management.
@@ -184,6 +187,7 @@ export function create(input: {
   isVirtual?: boolean;
   expiresAt?: Date | null;
   createdBy?: string;
+  allowedSurfaces?: OrgApiKeySurface[];
 }): UserDoc {
   const timestamp = new Date();
   const row = docToRow(
@@ -202,6 +206,7 @@ export function create(input: {
       isVirtual: input.isVirtual ?? false,
       expiresAt: input.expiresAt ?? null,
       createdBy: input.createdBy ? normalizeId(input.createdBy) : null,
+      allowedSurfaces: input.allowedSurfaces ?? null,
       createdAt: input.createdAt ?? timestamp,
       updatedAt: input.updatedAt ?? timestamp,
     },
@@ -210,8 +215,8 @@ export function create(input: {
   getDb()
     .prepare(
       `INSERT INTO users
-    (id,name,email,team,accessKey,onboardingData,hash,salt,isVirtual,expiresAt,createdBy,createdAt,updatedAt)
-    VALUES (@id,@name,@email,@team,@accessKey,@onboardingData,@hash,@salt,@isVirtual,@expiresAt,@createdBy,@createdAt,@updatedAt)`,
+    (id,name,email,team,accessKey,onboardingData,hash,salt,isVirtual,expiresAt,createdBy,allowedSurfaces,createdAt,updatedAt)
+    VALUES (@id,@name,@email,@team,@accessKey,@onboardingData,@hash,@salt,@isVirtual,@expiresAt,@createdBy,@allowedSurfaces,@createdAt,@updatedAt)`,
     )
     .run(row);
   return findById(row.id as string)!;
@@ -256,6 +261,7 @@ const updateColumns = new Set([
   'expiresAt',
   'lastUsedAt',
   'revokedAt',
+  'allowedSurfaces',
 ]);
 export function update(id: string, changes: Partial<UserDoc>): UserDoc | null {
   return withTransaction(() => {

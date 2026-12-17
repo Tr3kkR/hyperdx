@@ -46,6 +46,7 @@ const columns = [
   'tileId',
   'chartConfig',
   'numConsecutiveWindows',
+  'renotifyIntervalMinutes',
   'silencedBy',
   'silencedAt',
   'silencedUntil',
@@ -110,6 +111,7 @@ function fromRow(row: Record<string, unknown> | undefined): AlertDoc | null {
     'tileId',
     'chartConfig',
     'numConsecutiveWindows',
+    'renotifyIntervalMinutes',
   ]) {
     if (row[column] === null) doc[column] = null;
   }

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { deleteDashboard } from '@/controllers/dashboard';
 import * as dashboardsRepo from '@/db/repos/dashboards';

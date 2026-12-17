@@ -71,7 +71,7 @@ runs:
       run: |
         # Pre-pull images with retries to handle transient Docker Hub timeouts
         for attempt in 1 2 3; do
-          if docker compose -p e2e-0 -f packages/app/tests/e2e/docker-compose.yml pull; then
+          if docker compose -p e2e-0 -f packages/app/tests/e2e/docker-compose.yml pull --ignore-buildable; then
             echo "Docker images pulled successfully on attempt $attempt"
             break
           fi

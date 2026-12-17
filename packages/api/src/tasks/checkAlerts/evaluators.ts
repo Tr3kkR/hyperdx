@@ -50,7 +50,10 @@ export interface AlertEvaluationContext {
   /** Errors collected so far (e.g. failed notification targets). */
   executionErrors: IAlertError[];
   getOrCreateHistory: (groupKey: string) => IAlertHistory;
-  /** Resolves false when the send was suppressed (the alert is silenced). */
+  /**
+   * Resolves false when the send was suppressed: the alert is silenced, or it
+   * is still firing inside its re-notify interval (so `fired` stays true).
+   */
   trySendNotification: (args: {
     state: AlertState;
     totalCount: number;

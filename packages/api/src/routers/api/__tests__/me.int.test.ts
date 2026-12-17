@@ -2,8 +2,12 @@
 // against a shared server fixture. The 300-line guideline targets source
 // modules, not test suites.
 import type { OnboardingTaskId } from '@hyperdx/common-utils/dist/types';
-import { AlertThresholdType } from '@hyperdx/common-utils/dist/types';
+import {
+  AlertThresholdType,
+  MeTeamSchema,
+} from '@hyperdx/common-utils/dist/types';
 
+import { getDb } from '@/db';
 import * as users from '@/db/repos/users';
 import {
   getAgent,
@@ -43,6 +47,39 @@ describe('me router', () => {
       expect(resp.body.team.id).toEqual(team._id.toString());
     });
 
+    it('returns only the team fields in MeTeamSchema', async () => {
+      const { agent, team } = await getLoggedInAgent(server);
+      getDb()
+        .prepare('UPDATE teams SET queryTimeout = ? WHERE id = ?')
+        .run(42, team._id);
+
+      const resp = await agent.get('/me').expect(200);
+
+      expect(resp.body.team.queryTimeout).toBe(42);
+      expect(resp.body.team.name).toEqual(team.name);
+      expect(resp.body.team).not.toHaveProperty('apiKey');
+      expect(resp.body.team).not.toHaveProperty('hookId');
+      expect(
+        Object.keys(resp.body.team).filter(
+          k => !['_id', ...MeTeamSchema.keyof().options].includes(k),
+        ),
+      ).toEqual([]);
+    });
+
+    it('defaults onboardingData for users created before the field existed', async () => {
+      const { agent, user } = await getLoggedInAgent(server);
+      // Simulate a legacy row with no onboardingData JSON.
+      getDb()
+        .prepare('UPDATE users SET onboardingData = NULL WHERE id = ?')
+        .run(user._id);
+
+      const resp = await agent.get('/me').expect(200);
+
+      expect(resp.body.onboardingData).toEqual({
+        completedTasks: [],
+        isDismissed: false,
+      });
+    });
     it('rejects an unauthenticated request', async () => {
       await getAgent(server).get('/me').expect(401);
     });

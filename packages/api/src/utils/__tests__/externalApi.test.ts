@@ -1,5 +1,6 @@
-import { ObjectId } from 'bson';
+import { fromAny } from '@total-typescript/shoehorn';
 
+import { newId } from '@/db/ids';
 import {
   type AlertChannel,
   type AlertDocument,
@@ -19,9 +20,9 @@ const foreignChannel = (value: any): AlertChannel => value;
 const createAlertDocument = (
   overrides: Partial<Record<string, unknown>> = {},
 ): AlertDocument =>
-  ({
-    _id: new ObjectId(),
-    team: new ObjectId(),
+  fromAny({
+    _id: newId(),
+    team: newId(),
     threshold: 5,
     interval: '5m',
     thresholdType: AlertThresholdType.ABOVE,
@@ -29,7 +30,7 @@ const createAlertDocument = (
     state: AlertState.OK,
     channel: { type: null },
     ...overrides,
-  }) as unknown as AlertDocument;
+  });
 
 describe('utils/externalApi', () => {
   describe('translateAlertDocumentToExternalAlert', () => {
@@ -70,7 +71,7 @@ describe('utils/externalApi', () => {
     it('derives from a populated saved search when unset', () => {
       const alert = createAlertDocument({
         savedSearch: {
-          _id: new ObjectId(),
+          _id: newId(),
           name: 'Payment 5xx',
           tags: ['payments'],
         },
@@ -88,7 +89,7 @@ describe('utils/externalApi', () => {
         tileId: 'tile-1',
         savedSearch: undefined,
         dashboard: {
-          _id: new ObjectId(),
+          _id: newId(),
           name: 'Checkout',
           tags: ['team-checkout'],
           tiles: [{ id: 'tile-1', config: { name: 'Error rate' } }],
@@ -102,7 +103,7 @@ describe('utils/externalApi', () => {
     });
 
     it('falls back when the refs are unpopulated and the fields are unset', () => {
-      const alert = createAlertDocument({ savedSearch: new ObjectId() });
+      const alert = createAlertDocument({ savedSearch: newId() });
 
       const translated = translateAlertDocumentToExternalAlert(alert);
 
@@ -141,8 +142,8 @@ describe('utils/externalApi', () => {
     // A populated ref is a document, and documents don't override toString();
     // stringifying one directly yields "[object Object]".
     it('stringifies ids from populated refs', () => {
-      const savedSearchId = new ObjectId();
-      const dashboardId = new ObjectId();
+      const savedSearchId = newId();
+      const dashboardId = newId();
       const alert = createAlertDocument({
         savedSearch: { _id: savedSearchId, name: 'S', tags: [] },
         dashboard: { _id: dashboardId, name: 'D', tags: [], tiles: [] },

@@ -8,7 +8,7 @@ import type {
 } from '@hyperdx/common-utils/dist/types';
 import express from 'express';
 import { pick } from 'lodash';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { processRequest, validateRequest } from 'zod-express-middleware';
 
 import {
@@ -22,7 +22,8 @@ import {
   deleteAlert,
   getAlertById,
   getAlertEnhanced,
-  setAlertSilenced,
+  silenceAlert,
+  unsilenceAlert,
   updateAlert,
   validateAlertInput,
 } from '@/controllers/alerts';
@@ -32,7 +33,11 @@ import { IAlertHistory } from '@/models/alertHistory';
 import { populatedRefOrNull, resolveAlertDisplayFields } from '@/utils/alerts';
 import { setBusinessContext } from '@/utils/instrumentation';
 import { PreSerialized, sendJson } from '@/utils/serialization';
-import { internalAlertSchema, objectIdSchema } from '@/utils/zod';
+import {
+  internalAlertSchema,
+  mutedUntilSchema,
+  objectIdSchema,
+} from '@/utils/zod';
 
 const router = express.Router();
 
@@ -119,6 +124,7 @@ const formatAlertResponse = (
       'updatedAt',
       'executionErrors',
       'numConsecutiveWindows',
+      'renotifyIntervalMinutes',
     ]),
     tileId: alert.tileId ?? undefined,
     groupBy: alert.groupBy ?? undefined,
@@ -400,12 +406,7 @@ router.post(
   '/:id/silenced',
   validateRequest({
     body: z.object({
-      mutedUntil: z
-        .string()
-        .datetime()
-        .refine(val => new Date(val) > new Date(), {
-          message: 'mutedUntil must be in the future',
-        }),
+      mutedUntil: mutedUntilSchema,
     }),
     params: z.object({
       id: objectIdSchema,
@@ -418,15 +419,15 @@ router.post(
         return res.sendStatus(403);
       }
 
-      const alert = await getAlertById(req.params.id, teamId);
+      const alert = await silenceAlert(
+        req.params.id,
+        teamId,
+        req.user._id,
+        new Date(req.body.mutedUntil),
+      );
       if (!alert) {
         return res.status(404).json({ error: 'Alert not found' });
       }
-      setAlertSilenced(req.params.id, teamId, {
-        by: req.user._id,
-        at: new Date(),
-        until: new Date(req.body.mutedUntil),
-      });
 
       res.sendStatus(200);
     } catch (e) {
@@ -449,11 +450,10 @@ router.delete(
         return res.sendStatus(403);
       }
 
-      const alert = await getAlertById(req.params.id, teamId);
+      const alert = await unsilenceAlert(req.params.id, teamId);
       if (!alert) {
         return res.status(404).json({ error: 'Alert not found' });
       }
-      setAlertSilenced(req.params.id, teamId);
 
       res.sendStatus(200);
     } catch (e) {
