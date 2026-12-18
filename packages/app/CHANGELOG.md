@@ -1,5 +1,28 @@
 # @hyperdx/app
 
+## 2.50.0
+
+### Minor Changes
+
+- 73ef9c60: feat: show log severity as a colored bar in the first column of log tables by default; switch back to text from the table controls or the "Severity" preference
+
+### Patch Changes
+
+- 77e99a18: Replace Mantine `Avatar` with `@clickhouse/click-ui` `Avatar` across the app
+- cacd4bb4: Replace remaining Mantine Badge and unlabelled Divider instances with click-ui Badge and Separator, and restrict re-importing migrated Mantine primitives via oxlint.
+- e2875a75: Replace Mantine `InputLabel` and `Input.Label` with `@clickhouse/click-ui` `Label` across the app
+- 15224c68: Replace Mantine `Title` with `@clickhouse/click-ui` `Title` across the app
+- a1fb51ba: fix: stop "All" on a SQL query dashboard filter from matching everything when its query returns no options. Tiles that use the variable, and other filters' queries that need its options, now show an error instead of running unfiltered. MCP tile runs fail only the tiles that use it.
+- cb769db4: Sort the data source and connection options in the dashboard import "Map data" step the same way as the search source picker
+- Updated dependencies [1cd2e994]
+- Updated dependencies [a1fb51ba]
+- Updated dependencies [dd5e65a8]
+- Updated dependencies [31fea62f]
+- Updated dependencies [0df93547]
+- Updated dependencies [7c8cb146]
+  - @hyperdx/common-utils@0.38.1
+  - @hyperdx/api@2.50.0
+
 ## 2.49.0
 
 ### Minor Changes

@@ -1,5 +1,30 @@
 # @hyperdx/api
 
+## 2.50.0
+
+### Minor Changes
+
+- 0df93547: feat: silence and unsilence alerts via MCP
+
+### Patch Changes
+
+- 1cd2e994: feat: a new `CHECK_ALERTS_MAX_OPEN_CONNECTIONS` setting sets how many alert queries can run on one ClickHouse connection at once. All alerts of a connection share one client, which opened at most 10 sockets, so at most 10 alert queries ran at a time, even with a higher `--concurrency`. Unset keeps 10, and values above 1024 use 1024, the most `--concurrency` allows.
+- a1fb51ba: fix: stop "All" on a SQL query dashboard filter from matching everything when its query returns no options. Tiles that use the variable, and other filters' queries that need its options, now show an error instead of running unfiltered. MCP tile runs fail only the tiles that use it.
+- 31fea62f: fix(mcp): MCP guidance now covers the OpenTelemetry semantic-convention keys
+  sent by the ClickStack SDKs (with legacy fallbacks), and
+  `clickstack_describe_source` adds a `usage.otelKeys` hint for trace and log
+  sources. Lucene and StatusCode examples that returned errors or no rows
+  (`level:error`, unprefixed map keys, `_exists_`, `StatusCode:STATUS_CODE_ERROR`)
+  are fixed, and `clickstack_trace_waterfall` with `pickBy: "first_error"` now
+  finds traces whose span status is `Error`.
+- 7c8cb146: Store application metadata and sessions in SQLite for fresh installations. The
+  API, alert task, and dashboard provisioner share one local database file; the
+  images and development stack no longer start MongoDB.
+- Updated dependencies [1cd2e994]
+- Updated dependencies [a1fb51ba]
+- Updated dependencies [dd5e65a8]
+  - @hyperdx/common-utils@0.38.1
+
 ## 2.49.0
 
 ### Minor Changes

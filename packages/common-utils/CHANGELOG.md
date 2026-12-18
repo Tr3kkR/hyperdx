@@ -1,5 +1,13 @@
 # @hyperdx/common-utils
 
+## 0.38.1
+
+### Patch Changes
+
+- 1cd2e994: feat: a new `CHECK_ALERTS_MAX_OPEN_CONNECTIONS` setting sets how many alert queries can run on one ClickHouse connection at once. All alerts of a connection share one client, which opened at most 10 sockets, so at most 10 alert queries ran at a time, even with a higher `--concurrency`. Unset keeps 10, and values above 1024 use 1024, the most `--concurrency` allows.
+- a1fb51ba: fix: stop "All" on a SQL query dashboard filter from matching everything when its query returns no options. Tiles that use the variable, and other filters' queries that need its options, now show an error instead of running unfiltered. MCP tile runs fail only the tiles that use it.
+- dd5e65a8: Resolve the local table of a Distributed table whose engine has a SETTINGS clause
+
 ## 0.38.0
 
 ### Minor Changes
