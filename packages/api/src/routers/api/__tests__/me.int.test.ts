@@ -68,9 +68,10 @@ describe('me router', () => {
 
     it('defaults onboardingData for users created before the field existed', async () => {
       const { agent, user } = await getLoggedInAgent(server);
-      // Simulate a legacy row with no onboardingData JSON.
+      // Simulate a legacy row whose onboardingData JSON lacks the current fields
+      // (SQLite enforces NOT NULL with a default JSON object on this column).
       getDb()
-        .prepare('UPDATE users SET onboardingData = NULL WHERE id = ?')
+        .prepare("UPDATE users SET onboardingData = '{}' WHERE id = ?")
         .run(user._id);
 
       const resp = await agent.get('/me').expect(200);
